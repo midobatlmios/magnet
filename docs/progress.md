@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.7 done
-**Next up:** M1.8 — Known folders
+**Current position:** M0 signed off by the user · M1.1–M1.8 done
+**Next up:** M1.9 — Watcher events → observations
 
 ---
 
@@ -21,6 +21,18 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M1.8 Known folders
+- Built:
+  - `collectors/win32.py` — `Win32FolderApi.known_folder_path()` via `SHGetKnownFolderPath` (KF_FLAG_DONT_VERIFY so a not-yet-created Screenshots folder still resolves); the returned buffer is copied before `CoTaskMemFree` (caught and fixed a use-after-free in my first draft before it ran).
+  - `collectors/known_folders.py` — `resolve_watched_folders()` (Desktop, Downloads, Pictures, Screenshots by FOLDERID + extra folders from settings; case-insensitive de-duplication; missing folders kept with `exists=False`), `watch_roots()` (existing folders minus those nested in another, so the recursive watcher never watches a tree twice), `folder_for()` (most specific folder, so Screenshots beats Pictures), `is_within()` (whole path components).
+  - Settings `watched_known_folders` (default all four) and `extra_watched_folders`.
+- Files changed: backend/magnet/collectors/win32.py, known_folders.py, backend/magnet/core/config.py, backend/tests/unit/test_known_folders.py, backend/tests/windows/test_window_hooks_real.py, docs/*
+- Tests run: `scripts\check.py` all ok — **219 passed** (16 new). Simulated: all four resolved through the API (4 calls, nothing guessed); **OneDrive-redirected Desktop/Pictures followed**; Unicode path ("Élodie", "Bureau – Résistances"); missing folder reported but not watched; unresolvable folder skipped; extras + case-insensitive duplicate dropped; nested Screenshots excluded from watch roots; most-specific folder lookup; `is_within` edge cases (`DesktopOld` is not inside `Desktop`); settings validated. Real Windows: all four resolve, unknown FOLDERID → None. known_folders.py coverage 100%.
+- Live result on this PC: desktop `C:\Users\PC\Desktop`, downloads `C:\Users\PC\Downloads`, pictures `C:\Users\PC\Pictures`, screenshots `C:\Users\PC\Pictures\Screenshots` — all exist, matching environment.md; watch roots = desktop, downloads, pictures.
+- Gate status: n/a
+- Known limits: if OneDrive redirects a folder *while Magnet runs*, the change is picked up at the next start (no live re-resolution yet).
+- Next: M1.9 — recursive watcher events → observations.
 
 ### 2026-11-28 — M1.7 Idle detection
 - Built:

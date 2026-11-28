@@ -192,3 +192,64 @@ class Win32InputApi:
             return True
         user32.CloseDesktop(desk)
         return False
+
+
+# ------------------------------------------------------------------ known folders
+
+shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+ole32 = ctypes.WinDLL("ole32", use_last_error=True)
+
+
+class GUID(ctypes.Structure):
+    _fields_ = [
+        ("Data1", wintypes.DWORD),
+        ("Data2", wintypes.WORD),
+        ("Data3", wintypes.WORD),
+        ("Data4", ctypes.c_ubyte * 8),
+    ]
+
+    @classmethod
+    def parse(cls, text: str) -> GUID:
+        import uuid
+
+        u = uuid.UUID(text)
+        g = cls()
+        g.Data1, g.Data2, g.Data3 = u.fields[0], u.fields[1], u.fields[2]
+        g.Data4[:] = list(u.bytes[8:])
+        return g
+
+
+KF_FLAG_DONT_VERIFY = 0x00004000  # return the path even if the folder does not exist yet
+
+shell32.SHGetKnownFolderPath.argtypes = [
+    ctypes.POINTER(GUID),
+    wintypes.DWORD,
+    wintypes.HANDLE,
+    ctypes.POINTER(ctypes.c_wchar_p),
+]
+shell32.SHGetKnownFolderPath.restype = ctypes.HRESULT
+ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+ole32.CoTaskMemFree.restype = None
+
+
+class Win32FolderApi:
+    """Real implementation of ``known_folders.FolderApi``."""
+
+    def known_folder_path(self, folder_id: str) -> str | None:
+        """Path of a known folder for the current user, or None if Windows has none.
+
+        Follows redirection (e.g. OneDrive "back up Desktop"), which is why
+        user folders are never built from %USERPROFILE% by hand (spec §5.3).
+        """
+        out = ctypes.c_wchar_p()
+        guid = GUID.parse(folder_id)
+        try:
+            shell32.SHGetKnownFolderPath(
+                ctypes.byref(guid), KF_FLAG_DONT_VERIFY, None, ctypes.byref(out)
+            )
+        except OSError:  # ctypes raises for a failing HRESULT; Windows set out to NULL
+            return None
+        try:
+            return out.value  # copies the string into Python before the buffer is freed
+        finally:
+            ole32.CoTaskMemFree(out)

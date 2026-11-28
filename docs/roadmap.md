@@ -76,7 +76,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
   Done when: tests with a fake input source and fake clock.
 
 ### File watcher
-- [ ] **M1.8 Known folders** — `collectors/known_folders.py`
+- [x] **M1.8 Known folders** — `collectors/known_folders.py`
   SHGetKnownFolderPath for Desktop, Downloads, Pictures, Screenshots; extra folders from settings. (Not OneDrive-redirected today.)
   Done when: test resolves all four; OneDrive redirection covered with a simulated path; Unicode paths (é) handled.
 - [ ] **M1.9 Watcher events → observations** — `collectors/file_watcher.py`

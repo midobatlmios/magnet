@@ -120,3 +120,31 @@ def test_real_idle_time_and_lock_state() -> None:
     idle = api.idle_ms()
     assert 0 <= idle < 2**32
     assert isinstance(api.is_locked(), bool)
+
+
+# ------------------------------------------------------------------ M1.8 known folders
+
+
+def test_real_known_folders_resolve() -> None:
+    from pathlib import Path
+
+    from magnet.collectors.known_folders import resolve_watched_folders, watch_roots
+    from magnet.collectors.win32 import Win32FolderApi
+
+    folders = {f.name: f for f in resolve_watched_folders(Win32FolderApi())}
+    assert set(folders) == {"desktop", "downloads", "pictures", "screenshots"}
+    for f in folders.values():
+        assert f.path.is_absolute()
+    assert folders["desktop"].exists and folders["downloads"].exists
+    # Windows' own view of the Desktop must match the shell's.
+    assert folders["desktop"].path == Path(os.path.expandvars(r"%USERPROFILE%")) / "Desktop" or (
+        "OneDrive" in str(folders["desktop"].path)
+    )
+    roots = watch_roots(folders.values())
+    assert len(roots) >= 2
+
+
+def test_real_unknown_folder_id_is_none() -> None:
+    from magnet.collectors.win32 import Win32FolderApi
+
+    assert Win32FolderApi().known_folder_path("00000000-0000-0000-0000-000000000001") is None

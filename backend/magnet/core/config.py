@@ -29,6 +29,12 @@ ENV_PREFIX = "MAGNET_"
 SETTINGS_FILE_NAME = "settings.toml"
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
+KnownFolder = Literal["desktop", "downloads", "pictures", "screenshots"]
+
+
+def _default_known_folders() -> list[KnownFolder]:
+    return ["desktop", "downloads", "pictures", "screenshots"]
+
 
 # The TOML file used by the Settings instance currently being built.
 _toml_file: ContextVar[Path | None] = ContextVar("_toml_file", default=None)
@@ -66,6 +72,9 @@ class Settings(BaseSettings):
     # Spec §5.2: idle after this long without keyboard or mouse input.
     idle_threshold_s: int = Field(default=300, ge=30, le=7200)
     idle_check_interval_s: float = Field(default=5.0, ge=1.0, le=60.0)
+    # Spec §5.3: known folders watched by default, plus any extra folders.
+    watched_known_folders: list[KnownFolder] = Field(default_factory=_default_known_folders)
+    extra_watched_folders: list[Path] = Field(default_factory=list)
 
     @property
     def db_path(self) -> Path:
