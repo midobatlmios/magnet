@@ -54,7 +54,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
 - [x] **M1.1 Observation tables migration** — spec §9
   `context_log` (no project_id — D4), `files` (+ `in_project_path` — D1a), `file_events`, `file_origins`, `excluded_patterns` (+ default rows from §10). Indexes from §9.
   Done when: migration up/down tested; default exclusions present after upgrade.
-- [ ] **M1.2 Write queue** — `database/write_queue.py`, spec §9 "one writer"
+- [x] **M1.2 Write queue** — `database/write_queue.py`, spec §9 "one writer"
   Single writer thread consuming a queue; collectors only enqueue. Plus `magnet.lock` so CLI writes directly only when the engine is stopped (D6).
   Done when: tests show concurrent producers, ordered commits, clean shutdown with no lost items; engine refuses to start while lock held.
 
@@ -222,7 +222,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
 - [ ] **M6.3 Cross-volume "probable" matching**
 - [ ] **M6.4 Optional USN journal** — only with elevation.
 - [ ] **M6.5 Integrity checks + daily backups (keep 7)**
-- [ ] **M6.6 Start at login + crash watchdog** (3 restarts/hour).
+- [ ] **M6.6 Start at login + crash watchdog** (3 restarts/hour). Track the real engine PID (from `magnet.lock`), not the venv launcher's (found in M1.2).
 - [ ] **M6.7 Kill-during-write test**
 - [ ] **M6.8 Release build, per-user install** — ⚠ Smart App Control (D13)
   First prototype: plain `.py` files launched by the signed `pythonw.exe` (no PyInstaller `.exe`). Check it starts at login on this PC with Smart App Control on. Only if that fails: PyInstaller + code signing, or the user's choice on Smart App Control.

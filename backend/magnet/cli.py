@@ -18,6 +18,7 @@ from typing import TextIO
 from magnet.core.config import Settings, load_settings
 from magnet.core.errors import MagnetError
 from magnet.database import migrate
+from magnet.database.lock import WriteLock
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -52,8 +53,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _db_upgrade(settings: Settings, out: TextIO) -> int:
-    before = migrate.current_revision(settings.db_path)
-    after = migrate.upgrade(settings.db_path)
+    # Writes the database, so it needs the write lock (architecture D6).
+    with WriteLock(settings.data_dir):
+        before = migrate.current_revision(settings.db_path)
+        after = migrate.upgrade(settings.db_path)
     if before == after:
         print(f"Database already at revision {after}: {settings.db_path}", file=out)
     else:

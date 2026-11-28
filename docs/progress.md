@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1 done
-**Next up:** M1.2 — Write queue
+**Current position:** M0 signed off by the user · M1.1–M1.2 done
+**Next up:** M1.3 — Exclusions + redaction
 
 ---
 
@@ -21,6 +21,20 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M1.2 Write queue + magnet.lock
+- Built:
+  - `database/write_queue.py` — `WriteQueue`: one writer thread; `submit(command) -> Future` (thread-safe, carries the caller's context vars such as the correlation ID), `call()` to wait. Commands run in submission order; up to `batch_size` (200) per transaction, each in its own SAVEPOINT so a failing command rolls back alone. Futures resolve only after commit. Bounded queue (10,000) with a 5 s submit timeout → `WriteQueueFullError`. `stop()` drains everything queued, then joins; submitting after stop → `WriterStoppedError`. Stats: committed, failed, batches, last_error.
+  - `database/lock.py` — `WriteLock` on `<data_dir>/magnet.lock`: OS byte-range lock (msvcrt on Windows), so the OS frees it if the holder crashes — no stale-lock problem. Holder PID written for diagnostics; `LockHeldError` names it.
+  - `magnet db upgrade` now takes the lock; refused with a clear message while another process (the future engine) holds it.
+- Files changed: backend/magnet/database/write_queue.py, lock.py, backend/magnet/cli.py, backend/tests/unit/test_write_queue.py, test_lock.py, backend/pyproject.toml (S603 allowed in tests), docs/*
+- Tests run: `scripts\check.py` all ok — **97 passed** (20 new). Write queue: result visible from another connection once returned; commands only on the writer thread; 8 threads × 250 items all stored in per-producer order with batching; failing command and UNIQUE violation isolated; stop drains 2,000 queued items; submit before start / after stop refused; correlation ID reaches the writer; cancelled command never runs. Lock: acquire/release/reuse; second holder refused (same process and another process); **lock freed after the holder process is hard-killed**; CLI upgrade refused while held and writes nothing. Coverage: write_queue 89%, lock 95%, guarded 93%.
+- Gate status: n/a
+- Known limits / findings:
+  - On Windows the venv `python.exe` is a launcher that starts the real interpreter as a child, so `Popen.pid` ≠ the real process. Matters for the crash-restart watchdog (M6.6): it must track the real engine PID (e.g. from `magnet.lock`), not the launcher's.
+  - Writer-thread crash path (`_fail_remaining`) is defensive and not covered by tests.
+  - Test suite now ~60 s (each test migrates a fresh DB). Worth a shared migrated template DB soon.
+- Next: M1.3 — exclusions + redaction before enqueue.
 
 ### 2026-11-28 — M1.1 Observation tables migration
 - Built:

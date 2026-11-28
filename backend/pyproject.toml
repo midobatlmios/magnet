@@ -69,7 +69,7 @@ ignore = []
 known-first-party = ["magnet"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]  # assert is fine in tests
+"tests/**" = ["S101", "S603"]  # asserts; subprocesses of our own interpreter
 
 # ---------------------------------------------------------------- mypy
 # Standard mode everywhere, --strict equivalent on attribution/ and database/ (spec §17).
