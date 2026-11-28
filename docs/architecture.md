@@ -89,7 +89,13 @@ Interfaces between modules are typed dataclasses / Protocols in each package's `
 | Table | Change | Reason |
 |---|---|---|
 | `context_log` | **Drop** `project_id`, `resolution_confidence` | D4: resolution is derived at attribution time |
-| `files` | **Add** `in_project_path` (bool, at arrival) | D1: report metrics with and without these files |
+| `context_log` | **Add** `event` (foreground, title_change, poll, idle_start/end, lock/unlock, suspend/resume, paused/unpaused, engine_start/stop) | Spec §4.4 lists these observation kinds but §9 has no column to tell them apart (M1.1) |
+| `files` | **Add** `in_project_path` (bool, at arrival) | D1a: report metrics with and without these files |
+| `files` | **Add** `public_id`, `arrived_while_not_running` | Spec §9 "random public ID" convention; spec §5.3 startup-catch-up flag had no column (M1.1) |
+| `files` | `volume_serial` / `file_id_128` nullable | Identity can fail (access denied); the file is still recorded. Unique pair still enforced when present (M1.1) |
+| `file_origins` | **Add** `zone_id` | Zone.Identifier's ZoneId is useful on its own (M1.1) |
+| `file_events`, `file_origins` | FK to `files` with `ON DELETE RESTRICT` | Spec §5.4: never delete a file's record or its history (M1.1) |
+| `excluded_patterns` | Title patterns are case-insensitive regexes; `sign in` / `log in` use word boundaries | Plain words over-matched "design in…", "dialog in…" (M1.1) |
 | `attributions` | **Add** `learned_as_of` (ts) | D5: replay uses associations as of arrival |
 | `eval_snapshots` (new, optional) | id, created_at, path, row counts | D2: track snapshots so they can be listed/deleted |
 
