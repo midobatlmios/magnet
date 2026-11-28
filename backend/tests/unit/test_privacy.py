@@ -175,7 +175,9 @@ def test_default_rules_load_from_database(engine: Engine) -> None:
 
 @pytest.mark.parametrize("title", SECRET_TITLES)
 def test_secret_titles_never_stored(sink: ContextSink, engine: Engine, title: str) -> None:
-    sink.record(window(title, "firefox.exe")).result(10)
+    fut = sink.record(window(title, "firefox.exe"))
+    assert fut is not None
+    fut.result(10)
     with engine.connect() as conn:
         dump = "\n".join(str(r) for r in conn.execute(text("SELECT * FROM context_log")))
     assert title not in dump
@@ -183,7 +185,9 @@ def test_secret_titles_never_stored(sink: ContextSink, engine: Engine, title: st
 
 
 def test_excluded_app_stored_as_marker_only(sink: ContextSink, engine: Engine) -> None:
-    sink.record(window("Passwords.kdbx - KeePassXC", "KeePassXC.exe")).result(10)
+    fut = sink.record(window("Passwords.kdbx - KeePassXC", "KeePassXC.exe"))
+    assert fut is not None
+    fut.result(10)
     with Session(engine) as s:
         row = s.scalars(select(ContextLogRow)).one()
     assert row.excluded is True
@@ -193,7 +197,9 @@ def test_excluded_app_stored_as_marker_only(sink: ContextSink, engine: Engine) -
 
 
 def test_normal_window_stored_in_full(sink: ContextSink, engine: Engine) -> None:
-    sink.record(window()).result(10)
+    fut = sink.record(window())
+    assert fut is not None
+    fut.result(10)
     with Session(engine) as s:
         row = s.scalars(select(ContextLogRow)).one()
     assert row.excluded is False

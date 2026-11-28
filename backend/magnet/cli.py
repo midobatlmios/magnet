@@ -9,16 +9,19 @@ Exit codes: 0 success, 1 Magnet error (message on stderr), 2 usage error.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from collections.abc import Sequence
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import TextIO
 
+from magnet.core.clock import SystemClock, ms_to_datetime
 from magnet.core.config import Settings, load_settings
 from magnet.core.errors import MagnetError
 from magnet.database import migrate
 from magnet.database.lock import WriteLock
+from magnet.privacy.pause import PauseControl
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -49,7 +52,54 @@ def build_parser() -> argparse.ArgumentParser:
     db_commands = db.add_subparsers(dest="db_command", metavar="ACTION")
     db_commands.add_parser("upgrade", help="create the database if needed and migrate it")
     db_commands.add_parser("current", help="show the schema revision")
+
+    pause = commands.add_parser("pause", help="pause recording (until resumed, or --for)")
+    pause.add_argument(
+        "--for",
+        dest="duration",
+        type=parse_duration,
+        metavar="DURATION",
+        help="pause for a while, e.g. 30m, 1h, 1h30m, 90s (max 7 days)",
+    )
+    commands.add_parser("resume", help="resume recording")
     return parser
+
+
+_DURATION = re.compile(r"(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?")
+MAX_PAUSE_MS = 7 * 24 * 3600 * 1000
+
+
+def parse_duration(text: str) -> int:
+    """'1h30m' -> milliseconds. Raises argparse.ArgumentTypeError on bad input."""
+    match = _DURATION.fullmatch(text.strip().lower())
+    if not text.strip() or match is None or not any(match.groups()):
+        raise argparse.ArgumentTypeError(f"invalid duration {text!r} (examples: 30m, 1h, 1h30m)")
+    d, h, m, s = (int(g) if g else 0 for g in match.groups())
+    ms = (((d * 24 + h) * 60 + m) * 60 + s) * 1000
+    if ms <= 0:
+        raise argparse.ArgumentTypeError("duration must be more than zero")
+    if ms > MAX_PAUSE_MS:
+        raise argparse.ArgumentTypeError("duration must be at most 7 days; omit --for instead")
+    return ms
+
+
+def _local_time(ms: int) -> str:
+    return ms_to_datetime(ms).astimezone().strftime("%Y-%m-%d %H:%M")
+
+
+def _pause(settings: Settings, out: TextIO, duration_ms: int | None) -> int:
+    status = PauseControl(settings.data_dir, SystemClock()).pause(duration_ms)
+    if status.until is None:
+        print("Recording paused until you run: magnet resume", file=out)
+    else:
+        print(f"Recording paused until {_local_time(status.until)}", file=out)
+    return EXIT_OK
+
+
+def _resume(settings: Settings, out: TextIO) -> int:
+    was_paused = PauseControl(settings.data_dir, SystemClock()).resume()
+    print("Recording resumed" if was_paused else "Recording was not paused", file=out)
+    return EXIT_OK
 
 
 def _db_upgrade(settings: Settings, out: TextIO) -> int:
@@ -97,6 +147,10 @@ def main(
         if args.command == "db":
             handler = {"upgrade": _db_upgrade, "current": _db_current}[args.db_command]
             return handler(settings, out)
+        if args.command == "pause":
+            return _pause(settings, out, args.duration)
+        if args.command == "resume":
+            return _resume(settings, out)
     except MagnetError as exc:
         print(f"error: {exc}", file=err)
         return EXIT_ERROR

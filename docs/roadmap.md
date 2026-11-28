@@ -62,7 +62,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
 - [x] **M1.3 Exclusions + redaction** — `privacy/exclusions.py`, `privacy/redaction.py`, spec §5.2, §10
   Process, title regex, path, extension matching. Excluded app → store only "excluded app active" + timestamp. Default set includes Firefox "Private Browsing" windows.
   Done when: tests prove excluded titles never reach the write queue.
-- [ ] **M1.4 Pause / resume** — CLI `magnet pause [--for 1h]`, `magnet resume`
+- [x] **M1.4 Pause / resume** — CLI `magnet pause [--for 1h]`, `magnet resume`
   Done when: tests show nothing recorded while paused; timed pause expires.
 
 ### Context logger
@@ -95,7 +95,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
   Size, timestamps, type from extension + signature for common types.
   Done when: tests over a fixture set of file types.
 - [ ] **M1.14 Overflow detection + 15-min rescan** — `collectors/rescan.py`
-  Done when: test simulates overflow; rescan finds files the watcher missed.
+  Done when: test simulates overflow; rescan finds files the watcher missed. Also finds files that arrived **during a pause** (D14) and records them without live context.
 - [ ] **M1.15 Startup catch-up**
   Files changed since last run → recorded with "arrived while not running".
   Done when: test with engine stopped, files added, engine started.

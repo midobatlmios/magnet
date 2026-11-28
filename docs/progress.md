@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.3 done
-**Next up:** M1.4 — Pause / resume
+**Current position:** M0 signed off by the user · M1.1–M1.4 done
+**Next up:** M1.5 — Window collector: WinEvent hooks
 
 ---
 
@@ -21,6 +21,17 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M1.4 Pause / resume
+- Built:
+  - `privacy/pause.py` — `PauseControl` over `<data_dir>/pause.json` (D14): `pause(duration_ms=None)`, `resume()`, `status()` / `is_paused()`. Timed pauses expire by clock; indefinite ones wait for resume. Atomic writes (temp + replace). Missing file = not paused; unreadable/malformed file = **paused** (fail closed) and logged.
+  - `collectors/context_sink.py` — pause gate before the privacy filter: while paused, `record()` drops the observation and returns None; `check_pause()` stores a bare `paused` / `unpaused` marker on each change (engine will call it on its tick).
+  - CLI: `magnet pause`, `magnet pause --for 1h30m` (s/m/h/d, max 7 days; bad input = usage error), `magnet resume`. Never touches the database, so works while the engine holds the write lock.
+- Files changed: backend/magnet/privacy/pause.py, backend/magnet/collectors/context_sink.py, backend/magnet/cli.py, backend/tests/unit/test_pause.py, backend/tests/unit/test_privacy.py, docs/*
+- Tests run: `scripts\check.py` all ok — **154 passed** (32 new): default not paused; indefinite pause survives 30 days of fake clock; timed pause ends exactly at `until`; state shared across instances; re-pause replaces; 4 corrupt-file cases stay paused; no temp files left; **5 window observations while paused → only one bare `paused` row stored, no title**; FOREGROUND → PAUSED → UNPAUSED → FOREGROUND order after a timed pause; tick notices pause without activity and doesn't duplicate markers; duration parser (5 good, 7 bad); CLI pause/resume/timed; pause works while the DB lock is held. Coverage pause.py 94%, context_sink 100%. Manual smoke run of the real CLI OK.
+- Gate status: n/a
+- Known limits: files arriving during a pause are recorded later by the rescan (M1.14), per D14. Tray pause comes with M5.8.
+- Next: M1.5 — window collector (WinEvent hooks).
 
 ### 2026-11-28 — M1.3 Exclusions + redaction
 - Built:
