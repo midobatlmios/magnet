@@ -110,7 +110,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
   Done when: test resolves a fixture .lnk to its full path.
 - [x] **M1.18 EXIF** — `origin/exif.py`
   Done when: test extracts capture time and device from fixture images.
-- [ ] **M1.19 Screenshot context**
+- [x] **M1.19 Screenshot context**
   Record foreground window at the second a screenshot file appears.
   Done when: test with simulated window state + new file in Screenshots.
 - [ ] **M1.20 Browser download history (opt-in)** — `origin/browser_history.py`
@@ -125,7 +125,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
   Wire collectors → queue → writer; full pipeline per spec §5.3 in one transaction.
   Done when: integration test: new file in temp watched folder → file, event, origin rows written.
 - [ ] **M1.22 Retention** — `privacy/retention.py`
-  Raw titles cleared after 30 days (`title_redacted = 1`), including titles inside attribution explanations and the FTS index (D2a — those parts land with M3/M4; extend this job then).
+  Raw titles cleared after 30 days (`title_redacted = 1`), including titles inside attribution explanations and the FTS index (D2a — those parts land with M3/M4; extend this job then), **and the window title stored with screenshot context in `file_origins.raw_json` (M1.19)**.
   Done when: test with fake clock.
 - [ ] **M1.23 `magnet status`** — collector health report.
 - [ ] **M1.24 Footprint check** — CPU < 2% avg, memory < 150 MB (spec §2.8).

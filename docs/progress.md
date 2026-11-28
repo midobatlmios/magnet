@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.18 done (M1.20b deferred to after the 7-day run)
-**Next up:** M1.19 — Screenshot context
+**Current position:** M0 signed off by the user · M1.1–M1.19 done (M1.20b deferred to after the 7-day run)
+**Next up:** M1.20 — Edge/Chrome download history (opt-in, lower priority) or M1.21 — engine main loop
 
 ---
 
@@ -21,6 +21,15 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M1.19 Screenshot context
+- Built: `origin/screenshot.py` — `is_screenshot(path, folders)`: image in the Screenshots known folder, or named like common tools name screenshots (English/French/German Windows, macOS-style, Snip, ShareX — the broad ShareX pattern only inside a `ShareX` folder). `ForegroundHistory` (thread-safe, bounded 30 min / 5,000 items) fed with stored, privacy-filtered window and session observations; `context_at(ts)` → the window in front **at the file's arrival time**, skipping known screenshot tools (Snipping Tool, Win+Shift+S overlay, ShareX, Greenshot, Lightshot, …) and reporting which tool was skipped; **no context** if at that moment the screen was locked, the machine asleep, recording paused, an excluded app in front, or nothing seen since an unlock.
+- Files changed: backend/magnet/origin/screenshot.py, backend/tests/unit/test_screenshot.py, backend/tests/integration/test_screenshot_context.py, docs/*
+- Tests run: `scripts\check.py` all ok — **498 passed** (24 new). Detection (10 paths incl. French name, ShareX folder vs look-alike elsewhere, non-image in Screenshots); window at arrival; a later switch doesn't change the answer; title change; Snipping overlay and ShareX + editor skipped; lock / sleep / pause → none; after unlock waits for a window event; excluded window → none; bounded history; idle ignored. **Integration ("done when"): real watcher → tracker → gate on a temp `Pictures\Screenshots`; VS Code in front when `Screenshot 2026-11-28 140322.png` is written, user switches to Firefox while the file is still being processed → context is the VS Code project window; a holiday photo is not treated as a screenshot. 0 failures in 5 repeated runs.** screenshot.py coverage 100%.
+- Live check (counts only): real Screenshots folder — 78 of 79 files detected; the 79th is `desktop.ini`. No false positives in Pictures, Downloads or Desktop.
+- Gate status: n/a
+- Known limits: the stored context includes a window title → title retention must scrub `file_origins.raw_json` too (added to M1.22). Screenshots saved by an unknown tool, outside Screenshots and with an ordinary name, are treated as plain images (still get direct-context evidence in M3).
+- Next: M1.20 (Edge/Chrome history, opt-in, lower priority) — or straight to M1.21, the engine main loop that wires M1.1–M1.19 together.
 
 ### 2026-11-28 — M1.18 EXIF
 - Built: `origin/exif.py` — bounded parser, no dependency: reads ≤ 256 KB via the full-sharing reader; finds the TIFF/EXIF block in JPEG (APP1, stops at start-of-scan), TIFF, PNG (`eXIf`, before IDAT) and WebP (`EXIF` chunk); reads IFD0 (Make, Model, Software, DateTime, Exif pointer) and the Exif IFD (DateTimeOriginal → Digitized → IFD0 DateTime; OffsetTimeOriginal/OffsetTime). `ExifInfo`: capture_ms (UTC), capture_local, tz_known, make, model, software, `device`, `looks_like_camera_photo`. Exact UTC when an offset tag exists, else the machine's zone (tz_known False). Rejects unset camera clocks (0000 / 1970 / 1980). Guards: bounds-checked pointers, ≤ 512 entries per IFD, strings ≤ 256 chars, only the Exif sub-IFD followed (no chains to loop on); never raises.
