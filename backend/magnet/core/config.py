@@ -1,0 +1,127 @@
+"""Settings from defaults, a TOML settings file and ``MAGNET_*`` environment variables.
+
+Precedence, highest first: explicit overrides passed to ``load_settings`` >
+environment variables > settings file > defaults.
+
+No user path is hardcoded (spec §17): the data folder defaults to
+``%LOCALAPPDATA%\\Magnet`` resolved from the environment at load time.
+Only settings needed so far live here; later tasks add theirs.
+"""
+
+from __future__ import annotations
+
+import os
+from contextvars import ContextVar
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, ValidationError
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+    TomlConfigSettingsSource,
+)
+
+from magnet.core.errors import ConfigError
+
+ENV_PREFIX = "MAGNET_"
+SETTINGS_FILE_NAME = "settings.toml"
+
+LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
+
+# The TOML file used by the Settings instance currently being built.
+_toml_file: ContextVar[Path | None] = ContextVar("_toml_file", default=None)
+
+
+def default_data_dir() -> Path:
+    """``%LOCALAPPDATA%\\Magnet``; falls back to ``~/.magnet`` where LOCALAPPDATA is unset."""
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        return Path(local) / "Magnet"
+    return Path.home() / ".magnet"
+
+
+class Settings(BaseSettings):
+    """All runtime settings. Instances are immutable; build them with ``load_settings``."""
+
+    model_config = SettingsConfigDict(
+        env_prefix=ENV_PREFIX,
+        extra="forbid",
+        frozen=True,
+        validate_default=True,
+    )
+
+    data_dir: Path = Field(default_factory=default_data_dir)
+    log_level: LogLevel = "INFO"
+    log_to_console: bool = False
+    # Spec §10: titles and paths may appear in logs only at DEBUG and only when this is on.
+    debug_sensitive_logging: bool = False
+    # Spec §10: bind is always 127.0.0.1; only the port is configurable.
+    web_port: int = Field(default=8765, ge=1024, le=65535)
+    # Spec §10: raw window titles cleared after this many days.
+    title_retention_days: int = Field(default=30, ge=1, le=3650)
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "magnet.db"
+
+    @property
+    def log_dir(self) -> Path:
+        return self.data_dir / "logs"
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        sources: list[PydanticBaseSettingsSource] = [init_settings, env_settings]
+        toml_path = _toml_file.get()
+        if toml_path is not None:
+            sources.append(TomlConfigSettingsSource(settings_cls, toml_file=toml_path))
+        return tuple(sources)
+
+
+def resolve_settings_file(explicit: Path | None = None) -> Path | None:
+    """Pick the settings file: explicit path > ``MAGNET_CONFIG_FILE`` > data dir default.
+
+    An explicit or env-named file must exist; the default one is optional.
+    """
+    named = explicit or (
+        Path(os.environ[f"{ENV_PREFIX}CONFIG_FILE"])
+        if os.environ.get(f"{ENV_PREFIX}CONFIG_FILE")
+        else None
+    )
+    if named is not None:
+        if not named.is_file():
+            raise ConfigError(f"settings file not found: {named}")
+        return named
+    data_dir = Path(os.environ.get(f"{ENV_PREFIX}DATA_DIR") or default_data_dir())
+    default = data_dir / SETTINGS_FILE_NAME
+    return default if default.is_file() else None
+
+
+def load_settings(config_file: Path | None = None, **overrides: object) -> Settings:
+    """Build Settings from overrides, environment and settings file.
+
+    Raises ``ConfigError`` with every problem listed if validation fails.
+    """
+    path = resolve_settings_file(config_file)
+    token = _toml_file.set(path)
+    try:
+        return Settings(**overrides)  # type: ignore[arg-type]
+    except ValidationError as exc:
+        problems = "; ".join(
+            f"{'.'.join(str(p) for p in err['loc']) or '<root>'}: {err['msg']}"
+            for err in exc.errors()
+        )
+        source = f" (settings file: {path})" if path else ""
+        raise ConfigError(f"invalid settings{source}: {problems}") from exc
+    except (OSError, ValueError) as exc:  # unreadable or malformed TOML
+        raise ConfigError(f"could not read settings file {path}: {exc}") from exc
+    finally:
+        _toml_file.reset(token)

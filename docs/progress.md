@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0.1–M0.4, M0.9 done
-**Next up:** M0.5 — Core: config, logging, clock, errors
+**Current position:** M0.1–M0.5, M0.9 done
+**Next up:** M0.6 — Database base + first migration
 
 ---
 
@@ -21,6 +21,19 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M0.5 Core: config, logging, clock, errors
+- Built:
+  - `core/clock.py` — `Clock` protocol, `SystemClock`, `FakeClock` (advance/set, no going backwards), UTC ms ↔ aware datetime helpers (naive datetimes rejected).
+  - `core/errors.py` — `MagnetError` → `ConfigError`, `DatabaseError`, `CollectorError`.
+  - `core/config.py` — frozen pydantic-settings `Settings`; precedence overrides > `MAGNET_*` env > TOML file > defaults; settings file = explicit path, else `MAGNET_CONFIG_FILE`, else `<data_dir>/settings.toml` if present; data dir from `%LOCALAPPDATA%\Magnet` (no hardcoded paths); unknown keys and out-of-range values → `ConfigError` listing every problem. Fields so far: data_dir, log_level, log_to_console, debug_sensitive_logging, web_port (1024–65535), title_retention_days (1–3650). Later tasks add theirs.
+  - `core/logging.py` — one-line JSON records, `correlation()` context manager, `Sensitive(...)` wrapper + `SENSITIVE_KEYS` (path, title, url, …) redacted unless DEBUG **and** `debug_sensitive_logging`; rotating file `<data_dir>/logs/magnet.log` (5 × 5 MB); idempotent setup.
+  - `tests/conftest.py` — autouse fixture points LOCALAPPDATA at a temp folder and clears `MAGNET_*`, so tests never touch real data.
+- Files changed: backend/magnet/core/*, backend/tests/conftest.py, backend/tests/unit/test_{clock,config,logging}.py, backend/pyproject.toml (ruff isort first-party fix), docs/*
+- Tests run: `pytest tests` → **29 passed**; coverage of `magnet.core` 99% (2 trivial lines). ruff check + format clean; mypy clean on magnet + tests (26 files); import-linter 1 kept. Verified `%LOCALAPPDATA%\Magnet` was not created by the test run.
+- Gate status: n/a
+- Known limits: redaction relies on sensitive values being passed as `extra` fields, not inside message text — a convention reviewers must enforce (a lint check could come later).
+- Next: M0.6 — database engine, Alembic, first migration.
 
 ### 2026-11-28 — M0.4 Python project
 - Built: Python 3.12.10 installed via `py install 3.12` (alongside 3.15); `backend/.venv`; `backend/pyproject.toml` (hatchling, runtime deps pydantic-settings / SQLAlchemy / Alembic, dev deps pytest / pytest-cov / hypothesis / ruff / mypy / import-linter, each with a reason); ruff config; mypy standard mode + strict flags on `attribution/` and `database/`; import-linter contract "attribution is pure"; `.gitattributes` (LF in repo); README setup section.

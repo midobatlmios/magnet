@@ -30,7 +30,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
 - [x] **M0.4 Python project** — spec §12
   Install Python 3.12 alongside the existing 3.15 (see environment.md). `backend/pyproject.toml` (Python 3.12, deps from §12), virtualenv, ruff + mypy config (`--strict` on `attribution/`, `database/`).
   Done when: `pip install -e backend[dev]` works; `ruff check` and `mypy` run clean on the empty package.
-- [ ] **M0.5 Core: config, logging, clock, errors** — spec §12, §17
+- [x] **M0.5 Core: config, logging, clock, errors** — spec §12, §17
   `core/config.py` (pydantic-settings, no hardcoded user paths), `core/logging.py` (JSON formatter, correlation ID, no titles/paths at INFO+), `core/clock.py` (injectable UTC-ms clock), `core/errors.py`.
   Done when: unit tests cover config loading from file + env, JSON log shape, fake clock.
 - [ ] **M0.6 Database base + first migration** — spec §9
