@@ -1,0 +1,233 @@
+# Magnet V1 — Roadmap (bite-sized)
+
+Source of truth: `Magnet — Master Development Specification v2.1.docx` (referred to as "spec §N").
+This file breaks the spec's 7 milestones into small tasks, each about one work session.
+
+## How to use this file
+
+- Work **one task at a time**, in order, unless a task says it can run in parallel.
+- A task is **done only when its "Done when" check passes** (a test or a command that shows it). Never mark a task done on claims alone.
+- After each task: tick it here (`[x]`) and add an entry to [progress.md](progress.md).
+- A **gate** ends each milestone. The user signs off on the gate before the next milestone starts.
+- Tasks marked ⏸ depend on answers from the environment questions (task M0.1).
+- Paths below are relative to `backend/magnet/` unless they start with `backend/`, `docs/` or `/`.
+
+Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on user input
+
+---
+
+## M0 — Foundation (spec §13, §19)
+
+- [x] **M0.1 Confirm environment** — spec §19 step 1 → see [environment.md](environment.md)
+  Ask: Windows edition + admin rights; project root folders and folder-less projects; watched folders and OneDrive sync; browsers + history opt-in; main apps (IDEs, terminal, design, office); Python 3.12 + Git on PATH; extra exclusions. Also the 5 open questions in spec §21.
+  Done when: answers recorded in `docs/environment.md`.
+- [x] **M0.2 Architecture review** — spec §19 step 2 → see [architecture.md](architecture.md) (decisions D1–D10)
+  Walk through modules, data flow, schema, Windows integration points, top risks with the user.
+  Done when: decisions and any spec deviations recorded in `docs/architecture.md`.
+- [x] **M0.3 Repo skeleton** — spec §18
+  `git init`, `.gitignore` (incl. `backend/evaluation/recordings/`), folder tree with empty `__init__.py` files, `README.md`.
+  Done when: tree matches spec §18; `git status` clean after first commit.
+- [ ] **M0.4 Python project** — spec §12
+  Install Python 3.12 alongside the existing 3.15 (see environment.md). `backend/pyproject.toml` (Python 3.12, deps from §12), virtualenv, ruff + mypy config (`--strict` on `attribution/`, `database/`).
+  Done when: `pip install -e backend[dev]` works; `ruff check` and `mypy` run clean on the empty package.
+- [ ] **M0.5 Core: config, logging, clock, errors** — spec §12, §17
+  `core/config.py` (pydantic-settings, no hardcoded user paths), `core/logging.py` (JSON formatter, correlation ID, no titles/paths at INFO+), `core/clock.py` (injectable UTC-ms clock), `core/errors.py`.
+  Done when: unit tests cover config loading from file + env, JSON log shape, fake clock.
+- [ ] **M0.6 Database base + first migration** — spec §9
+  `database/engine.py` (WAL, foreign_keys, synchronous=NORMAL, busy timeout 5 s), Alembic setup, first migration with `settings` and `engine_state` tables only. DB in `%LOCALAPPDATA%\Magnet\magnet.db` (overridable for tests).
+  Done when: `magnet db upgrade` creates and migrates a fresh DB; test checks PRAGMAs; upgrade + downgrade tested.
+- [ ] **M0.7 CLI entry point** — `cli.py`
+  Minimal CLI (`magnet --version`, `magnet db upgrade`).
+  Done when: commands run from the venv; smoke test passes.
+- [ ] **M0.8 pytest + CI**
+  pytest, pytest-cov, markers (`windows` for real-monitoring tests), CI workflow running ruff, mypy, tests.
+  Done when: CI config committed; `pytest` passes locally.
+- [x] **M0.9 docs/architecture.md** — first version written during M0.2.
+- [ ] **🚪 GATE M0** — a fresh clone installs and passes CI; DB created and migrated by one command.
+
+---
+
+## M1 — Observation and recording (spec §5.2–5.5, §10)
+
+### Schema
+- [ ] **M1.1 Observation tables migration** — spec §9
+  `context_log` (no project_id — D4), `files` (+ `in_project_path` — D1a), `file_events`, `file_origins`, `excluded_patterns` (+ default rows from §10). Indexes from §9.
+  Done when: migration up/down tested; default exclusions present after upgrade.
+- [ ] **M1.2 Write queue** — `database/write_queue.py`, spec §9 "one writer"
+  Single writer thread consuming a queue; collectors only enqueue. Plus `magnet.lock` so CLI writes directly only when the engine is stopped (D6).
+  Done when: tests show concurrent producers, ordered commits, clean shutdown with no lost items; engine refuses to start while lock held.
+
+### Privacy (must exist before anything real is recorded)
+- [ ] **M1.3 Exclusions + redaction** — `privacy/exclusions.py`, `privacy/redaction.py`, spec §5.2, §10
+  Process, title regex, path, extension matching. Excluded app → store only "excluded app active" + timestamp. Default set includes Firefox "Private Browsing" windows.
+  Done when: tests prove excluded titles never reach the write queue.
+- [ ] **M1.4 Pause / resume** — CLI `magnet pause [--for 1h]`, `magnet resume`
+  Done when: tests show nothing recorded while paused; timed pause expires.
+
+### Context logger
+- [ ] **M1.5 Window collector: WinEvent hooks** — `collectors/window_collector.py`, spec §5.2
+  Dedicated thread + message loop; EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_NAMECHANGE; process info via PROCESS_QUERY_LIMITED_INFORMATION; "unknown process" on access denied.
+  Done when: unit tests with a simulated event source; one `windows`-marked test on real hooks.
+- [ ] **M1.6 5-second safety poll** — same module
+  Done when: test shows a missed hook event is caught by the poll without duplicates.
+- [ ] **M1.7 Idle detection** — `collectors/idle.py`
+  GetLastInputInfo, 5 min default; lock/sleep ends session.
+  Done when: tests with a fake input source and fake clock.
+
+### File watcher
+- [ ] **M1.8 Known folders** — `collectors/known_folders.py`
+  SHGetKnownFolderPath for Desktop, Downloads, Pictures, Screenshots; extra folders from settings. (Not OneDrive-redirected today.)
+  Done when: test resolves all four; OneDrive redirection covered with a simulated path; Unicode paths (é) handled.
+- [ ] **M1.9 Watcher events → observations** — `collectors/file_watcher.py`
+  watchdog, **recursive** with skip list (D1); create/modify/rename/move/delete; arrival time recorded immediately; burst batching > 50 events / 2 s in one subtree (D1b).
+  Done when: temp-folder tests for each event type, skip-list dirs ignored, a 500-file burst collapses into one activity observation + rescan.
+- [ ] **M1.10 Pending downloads** — `.crdownload/.part/.tmp/.partial/.download`
+  Rename to final name continues the same file; temp files never become records.
+  Done when: tests for completed rename and abandoned `.part`.
+- [ ] **M1.11 Stability check + dedup** — `files/stability.py`
+  3 checks 1 s apart, never opens exclusively; merge events within 2 s.
+  Done when: tests with a slowly written file and a burst of events.
+- [ ] **M1.12 File identity at first sight** — `files/identity.py`, spec §5.4
+  Volume serial + FileIdInfo (128-bit), fallback 64-bit; FILE_FLAG_BACKUP_SEMANTICS, full sharing, close immediately.
+  Done when: test confirms ID stable across rename; another process can delete the file while identity is read.
+- [ ] **M1.13 Metadata** — `files/metadata.py`
+  Size, timestamps, type from extension + signature for common types.
+  Done when: tests over a fixture set of file types.
+- [ ] **M1.14 Overflow detection + 15-min rescan** — `collectors/rescan.py`
+  Done when: test simulates overflow; rescan finds files the watcher missed.
+- [ ] **M1.15 Startup catch-up**
+  Files changed since last run → recorded with "arrived while not running".
+  Done when: test with engine stopped, files added, engine started.
+
+### Origin (spec §5.5)
+- [ ] **M1.16 Zone.Identifier reader** — `origin/zone_identifier.py`
+  Read-only; ZoneId, HostUrl, ReferrerUrl.
+  **Also: download a file with Firefox (main browser) and record exactly what it writes.** If no URLs → add task M1.20b.
+  Done when: tests on files with and without the stream; stream never modified; Firefox finding recorded in progress.md.
+- [ ] **M1.17 Recent items (.lnk)** — `origin/recent_items.py`
+  Done when: test resolves a fixture .lnk to its full path.
+- [ ] **M1.18 EXIF** — `origin/exif.py`
+  Done when: test extracts capture time and device from fixture images.
+- [ ] **M1.19 Screenshot context**
+  Record foreground window at the second a screenshot file appears.
+  Done when: test with simulated window state + new file in Screenshots.
+- [ ] **M1.20 Browser download history (opt-in)** — `origin/browser_history.py`
+  Copy Chrome/Edge History to temp, read only downloads tables, only for watched-folder files; version check. (Edge is secondary here; lower priority.)
+  Done when: test against a fixture SQLite DB; off by default.
+- [ ] **M1.20b Firefox download history (opt-in)** — *only if M1.16 shows Firefox omits URLs*
+  Copy `places.sqlite` to temp, read only download annotations, read-only; version check.
+  Done when: test against a fixture places.sqlite; off by default.
+
+### Assembly
+- [ ] **M1.21 Engine main loop** — `main.py`
+  Wire collectors → queue → writer; full pipeline per spec §5.3 in one transaction.
+  Done when: integration test: new file in temp watched folder → file, event, origin rows written.
+- [ ] **M1.22 Retention** — `privacy/retention.py`
+  Raw titles cleared after 30 days (`title_redacted = 1`), including titles inside attribution explanations and the FTS index (D2a — those parts land with M3/M4; extend this job then).
+  Done when: test with fake clock.
+- [ ] **M1.23 `magnet status`** — collector health report.
+- [ ] **M1.24 Footprint check** — CPU < 2% avg, memory < 150 MB (spec §2.8).
+  Done when: measurement script and result recorded in progress.md.
+- [ ] **🚪 GATE M1** — 7 days continuous on the real machine; no file missed vs. full rescan; excluded apps never stored; clean restart recovery; CPU/memory within targets.
+
+---
+
+## M2 — Labelling and replay harness (spec §11.3)
+
+- [ ] **M2.0a Basic registry tables** — `projects`, `project_paths`, `project_aliases` migration (moved from M3.1 — D3).
+- [ ] **M2.0b Basic registry CLI** — `magnet project add/list/edit` (name, paths, aliases). Register the 3 Desktop projects.
+  Done when: CLI tests; `files.in_project_path` back-filled for recorded files.
+- [ ] **M2.1 Attribution interfaces** — `attribution/__init__.py`
+  Typed dataclasses/Protocols for inputs (file, observations, registry, learned associations as of arrival — D5, settings) and Decision. No Windows imports; import-linter rule in CI.
+- [ ] **M2.2 Labelling CLI** — `backend/scripts/label.py`
+  Walk eligible files; ask true project or "no project"; save to `evaluation/labels/`.
+- [ ] **M2.3 Replay runner** — `backend/scripts/replay.py`
+  Rebuild engine inputs as of each file's arrival time from recorded data.
+- [ ] **M2.4 Metrics + evaluate.py** — `backend/scripts/evaluate.py`, spec §11.1
+  Precision, automatic rate, inbox rate, inbox recall, calibration bands, Wilson 95% CI; in-project-path files reported separately and excluded from headline precision (D1a); list wrong automatic decisions; save run with engine version + settings to `evaluation/runs/`.
+  Done when: metric functions unit-tested with known inputs.
+- [ ] **M2.4b Eval snapshot** — `magnet eval snapshot | list | delete` → `backend/evaluation/recordings/` (git-ignored), `eval_snapshots` table (D2).
+  Done when: replay runs against a snapshot after the live DB has redacted titles.
+- [ ] **M2.5 Anonymised fixture set** — `backend/tests/fixtures/`
+  Synthetic paths and titles covering the ambiguous cases.
+- [ ] **M2.6 Baseline engine** — foreground window at arrival only.
+- [ ] **M2.7 CI precision guard** — fails if fixture precision drops below last accepted value.
+- [ ] **🚪 GATE M2** — ≥ 50 labelled files; baseline metrics reported and saved.
+
+---
+
+## M3 — Registry and attribution (spec §4, §5.1, §5.6)
+
+### Registry
+- [ ] **M3.1 Remaining registry tables** — `repositories`, `project_roots` (the rest moved to M2.0a).
+- [ ] **M3.2 Discovery** — `projects/discovery.py`
+  Markers, skip list, depth 4, nested repos as sub-repos. Root is `C:\Users\PC\Desktop` (also a watched folder): the Desktop itself must never become a project.
+- [ ] **M3.3 Git metadata** — `projects/git.py`
+  Read `.git/HEAD` + config directly; remote URL → alias; CLI rate-limited.
+- [ ] **M3.4 Registry CLI (rest)** — add/remove roots, accept discovery proposals, stage, exclude, merge (basic add/edit done in M2.0b).
+
+### Sessions
+- [ ] **M3.5 Sessions migration + manager** — `activity_sessions`, `session_projects`; `sessions/manager.py`.
+- [ ] **M3.6 Window → project resolution** — per-app rules from spec §5.2 table. Priority: VS Code (default title), JetBrains, Windows Terminal, Firefox.
+
+### Engine
+- [ ] **M3.7 Evidence families O, D, S, L, F** — `attribution/families.py`, `evidence.py`
+  Strongest item per family.
+- [ ] **M3.8 Scoring (noisy-OR)** — `attribution/scoring.py`
+  Done when: hypothesis tests: score in [0,1], monotonic in evidence, no normalization.
+- [ ] **M3.9 Four-check decision rule** — `attribution/decision.py`
+  Strength ≥ 0.60, margin ≥ 0.20, not ambient-only, no decisive contradiction; unsure ≥ 0.25 else unattributed.
+- [ ] **M3.10 Explanations** — `attribution/explanations.py`
+- [ ] **M3.11 Attributions + reviews tables** — append-only, `superseded_by`.
+- [ ] **M3.12 Learned associations** — `attribution/learning.py`, cap 0.8, agree/disagree counts; replay builds them from reviews before arrival only (D5); `attributions.learned_as_of`.
+- [ ] **M3.13 Re-attribution** — replay unreviewed decisions as new rows.
+- [ ] **M3.14 Tune in replay** — iterate strengths/thresholds via evaluate.py.
+- [ ] **🚪 GATE M3** — replay precision ≥ 85% on labelled set; every decision fully explained; all ambiguous fixtures → inbox; reviews never alter original decisions.
+
+---
+
+## M4 — Search and history, command line (spec §6, §7)
+
+- [ ] **M4.1 FTS5 table + migration** — names, titles at arrival, origin domains.
+- [ ] **M4.2 Query parser: dates** — table-driven.
+- [ ] **M4.3 Query parser: types, sources, context** (`project:`, `in Photoshop`, `from github.com`).
+- [ ] **M4.4 Query execution + filters** — `search/query.py`.
+- [ ] **M4.5 `magnet search` CLI** — shows parsed filters.
+- [ ] **M4.6 Project history** — `project_events`, collapse repeats.
+- [ ] **M4.7 Performance test** — 100,000 synthetic records < 200 ms.
+- [ ] **🚪 GATE M4** — missing files found with last known path; parsed filters always shown; < 200 ms on 100k records.
+
+---
+
+## M5 — Web UI and tray (spec §8, §10)
+
+- [ ] **M5.1 FastAPI app + local web security** — 127.0.0.1 bind, one-time token → SameSite=Strict cookie, Host + Origin checks, CSRF, CSP, no CORS.
+  Done when: tests reject wrong Host, foreign Origin, missing session, missing CSRF.
+- [ ] **M5.2 Inbox page** — keyboard (J/K, 1–9, N, X, O, Enter), bulk actions, every action records a review.
+- [ ] **M5.3 Dashboard**
+- [ ] **M5.4 Search page** — chips + filters.
+- [ ] **M5.5 Projects pages** — list + detail with history.
+- [ ] **M5.6 Accuracy page** — numbers match evaluate.py; "review a sample".
+- [ ] **M5.7 Settings page**
+- [ ] **M5.8 Tray** — pause/resume, pause 1 h, open Magnet, focus, status, exit.
+- [ ] **🚪 GATE M5** — inbox clearable by keyboard alone; security tests pass; accuracy figures match evaluate.py.
+
+---
+
+## M6 — Reliability and release (spec §5.4, §9, §13)
+
+- [ ] **M6.1 Path reconciliation** — same-volume move/rename via file ID.
+- [ ] **M6.2 Missing-file handling + hash fallback** — SHA-256, partial hash > 512 MB, skip OneDrive placeholders.
+- [ ] **M6.3 Cross-volume "probable" matching**
+- [ ] **M6.4 Optional USN journal** — only with elevation.
+- [ ] **M6.5 Integrity checks + daily backups (keep 7)**
+- [ ] **M6.6 Start at login + crash watchdog** (3 restarts/hour).
+- [ ] **M6.7 Kill-during-write test**
+- [ ] **M6.8 PyInstaller one-folder build, per-user install**
+- [ ] **M6.9 "No user file changed" test** — hash a test folder before and after the full suite.
+- [ ] **🚪 GATE M6** — see spec §13 M6 gate.
+
+---
+
+## After M6
+- [ ] Live use until 200 automatic decisions reviewed; confirm ≥ 85% precision with 95% CI lower bound ≥ 80% (spec §11.2).

@@ -1,0 +1,56 @@
+# Magnet — Progress Log
+
+One entry per finished task (spec §19 step 5). Newest at the top.
+Never claim a feature works without a test that shows it.
+
+**Current position:** M0.1, M0.2, M0.3, M0.9 done
+**Next up:** M0.4 — Python project (install Python 3.12 first)
+
+---
+
+## Entry template
+
+```
+### YYYY-MM-DD — <task id> <task name>
+- Built:
+- Files changed:
+- Tests run + results:
+- Gate status: n/a | passed | failed (why)
+- Known limits:
+- Next:
+```
+
+---
+
+### 2026-11-28 — M0.3 Repo skeleton
+- Built: git repository (branch `main`), folder tree per spec §18, one `__init__.py` per package with a docstring stating its boundary, stub `cli.py` / `main.py`, `.gitkeep` in empty folders, `.gitignore`, `README.md`.
+- Files changed: .gitignore, README.md, backend/** (skeleton), docs/roadmap.md, docs/progress.md
+- Tests run: `find backend` listing compared against spec §18; `git status` clean after the first commit.
+- Gate status: n/a
+- Known limits: `backend/evaluation/recordings/` is git-ignored and created at runtime. Spec .docx is committed as the source of truth.
+- Next: M0.4 — install Python 3.12, pyproject.toml, venv, ruff + mypy.
+
+### 2026-11-28 — M0.2 Architecture review (+ M0.9)
+- Built: `docs/architecture.md` — processes/threads, module boundaries, file data flow, Windows integration points, schema changes, decisions D1–D10, risks.
+- Files changed: docs/architecture.md, docs/roadmap.md (M1.1, M1.2, M1.9, M1.22, new M2.0a/M2.0b/M2.4b, M2.1, M2.4, M3.1, M3.4, M3.12), docs/progress.md
+- Tests run: none (design only).
+- Gate status: n/a
+- User decisions: recursive watching incl. project folders (D1); frozen eval snapshot instead of longer retention (D2); basic registry moved to M2 (D3).
+- Claude decisions: separate metrics for in-project files (D1a), burst batching (D1b), retention also scrubs explanations/FTS (D2a), pure window→project resolution (D4), no future reviews in replay (D5), API inside engine + CLI lock (D6), launcher process (D7), CLI uses localhost API (D8).
+- Known limits: .lnk parsing approach, JetBrains title formats, Firefox reader — settled in their tasks.
+- Next: M0.3 — Repo skeleton.
+
+### 2026-11-28 — M0.1 Confirm environment
+- Built: `docs/environment.md` (machine checks + user answers + resolved spec §21 open questions).
+- Files changed: docs/environment.md, docs/roadmap.md (M0.4, M1.3, M1.8, M1.16, M1.20, new M1.20b, M3.2, M3.6), docs/progress.md
+- Tests run: machine detection via PowerShell (OS, admin, Python, Git, known folders, browsers, VS Code title setting, Desktop project markers).
+- Gate status: n/a
+- Key findings: only Python 3.15 present → install 3.12 in M0.4; Firefox is the main download browser → verify its Zone.Identifier in M1.16; Desktop is both project root and watched folder; a project path contains "é".
+- Known limits: no projects without folders were named; may come up later.
+- Next: M0.2 — Architecture review.
+
+### 2026-11-28 — Roadmap created
+- Built: `docs/roadmap.md` (spec v2.1 split into bite-sized tasks), this log.
+- Files changed: docs/roadmap.md, docs/progress.md
+- Tests run: none (no code yet)
+- Next: M0.1 — ask the environment questions.
