@@ -66,7 +66,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
   Done when: tests show nothing recorded while paused; timed pause expires.
 
 ### Context logger
-- [ ] **M1.5 Window collector: WinEvent hooks** — `collectors/window_collector.py`, spec §5.2
+- [x] **M1.5 Window collector: WinEvent hooks** — `collectors/window_collector.py`, spec §5.2
   Dedicated thread + message loop; EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_NAMECHANGE; process info via PROCESS_QUERY_LIMITED_INFORMATION; "unknown process" on access denied.
   Done when: unit tests with a simulated event source; one `windows`-marked test on real hooks.
 - [ ] **M1.6 5-second safety poll** — same module

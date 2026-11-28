@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.4 done
-**Next up:** M1.5 — Window collector: WinEvent hooks
+**Current position:** M0 signed off by the user · M1.1–M1.5 done
+**Next up:** M1.6 — 5-second safety poll
 
 ---
 
@@ -21,6 +21,17 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M1.5 Window collector: WinEvent hooks
+- Built:
+  - `collectors/win32.py` — ctypes bindings (no pywin32 needed yet): SetWinEventHook/UnhookWinEvent, message loop calls, GetForegroundWindow, GetWindowText, GetWindowThreadProcessId, OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION) + QueryFullProcessImageName. `Win32WindowApi` (read-only). Windows-only import.
+  - `collectors/window_collector.py` — `WindowCollector` (pure, thread-safe): foreground → `foreground` observation; name change → `title_change` only for the foreground window's own title (OBJID_WINDOW/CHILDID_SELF) and only when the text really changed; access denied → no process name ("unknown process"), not an error; lookup or emit failures counted in `health`, never raised into the hook thread. `WinEventHookThread`: dedicated thread, creates its message queue, installs both hooks (out-of-context, skip own process), GetMessage loop, stop via WM_QUIT, unhooks on exit.
+- Files changed: backend/magnet/collectors/win32.py, window_collector.py, backend/tests/unit/test_window_collector.py, backend/tests/windows/test_window_hooks_real.py, docs/*
+- Tests run: `scripts\check.py` all ok — **171 passed** (17 new: 12 simulated, 5 real Windows). Real: API describes this process; nonsense handles → None; foreground window describable; **hooks receive ≥ 10 real rename events from a hidden Tk window in a helper process** and stop cleanly; stop idempotent. CI variant `--no-windows`: 166 passed, 5 deselected. Coverage: window_collector 87%, win32 88%.
+- Live check (20 s on the real desktop, titles not printed): initial foreground identified as firefox.exe with PID and a 59-char title; 0 raw events in the window, consistent with no window switching during the run.
+- Gate status: n/a
+- Known limits: event time uses Magnet's clock at callback time, not the event's tick count (latency is milliseconds). Real-desktop tests are skipped in GitHub CI (no guaranteed interactive desktop). Not yet wired into the engine or sink — that is M1.21.
+- Next: M1.6 — 5-second safety poll.
 
 ### 2026-11-28 — M1.4 Pause / resume
 - Built:
