@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.9 done
-**Next up:** M1.10 — Pending downloads
+**Current position:** M0 signed off by the user · M1.1–M1.10 done
+**Next up:** M1.11 — Stability check + dedup
 
 ---
 
@@ -21,6 +21,18 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M1.10 Pending downloads
+- Built:
+  - `collectors/downloads.py` — `DownloadTracker.process()` rewrites the watcher stream: events on temp names (`.crdownload`, `.part`, `.tmp`, `.partial`, `.download`) are remembered, never passed on; temp → temp rename (Chromium's `Unconfirmed N.crdownload` → `name.pdf.crdownload`) keeps the same download; temp → final rename emits **one** `created` with the **download start time** and `temp_path`; temp deleted = cancelled; `expire()` drops temps idle ≥ 30 min (abandoned). Firefox's empty final-name placeholder: `is_pending()` is True for it and its events are swallowed while the `.part` is pending. A real file renamed *to* a temp name → `deleted`.
+  - `FileObservation.temp_path` field.
+  - `FileWatcher` now sets watchdog's batching timeout to 0.2 s (D16).
+- Finding: watchdog's default 1 s batching delayed every arrival time by ~1 s (measured +1009 ms → +222 ms after the change). Found because a real-disk test checked the download start time against the wall clock. My first guess (tracker losing the `.part`) was wrong; the raw event dump showed the tracker was correct.
+- Files changed: backend/magnet/collectors/downloads.py, file_watcher.py, backend/magnet/core/observations.py, backend/tests/unit/test_downloads.py, backend/tests/integration/test_downloads_disk.py, docs/*
+- Tests run: `scripts\check.py` all ok — **281 passed** (26 new). Simulated (23): temp-name detection (incl. `party.pdf` is not temp), Firefox 5-minute download → final stamped at start, placeholder pending then released, Chromium rename chain, cancel, abandon after 30 min / slow download kept alive by activity, unknown temp completion, editor `.tmp` save, real file → temp name = delete, pass-through, bursts, two parallel downloads, processor → tracker chain. **Real disk (3):** Firefox-style (placeholder + `.part` + overwrite) → one `report.pdf` stamped ≈ start, no `.part` surfaced, content intact; Chromium-style chain → only `invoice.pdf`; cancelled → nothing. Integration suite 0 failures in 5 repeated runs. downloads.py coverage 99%.
+- Gate status: n/a
+- Known limits / handed on: the placeholder's first `created` still passes the tracker (it isn't known as a placeholder until the `.part` appears) — M1.11 must check `is_pending()` before accepting a file. Word-style replace-saves arrive as delete + create of the same path — M1.11 must merge them. `expire()` needs a periodic call (wired in M1.21). Whole suite now ~70 s; the real-disk tests are most of the growth.
+- Next: M1.11 — stability check + dedup.
 
 ### 2026-11-28 — M1.9 Watcher events → observations
 - Built:

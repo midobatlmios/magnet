@@ -293,6 +293,7 @@ class FileWatcher:
         roots: Sequence[str | Path],
         *,
         flush_interval_s: float = 0.5,
+        observer_timeout_s: float = 0.2,
     ) -> None:
         from watchdog.events import FileSystemEvent, FileSystemEventHandler
         from watchdog.observers import Observer
@@ -319,7 +320,9 @@ class FileWatcher:
 
         self.processor = processor
         self._roots = [Path(r) for r in roots]
-        self._observer = Observer()
+        # watchdog's Windows reader batches events for ``timeout`` before delivering
+        # them; its 1 s default delays every arrival time by up to a second (M1.10).
+        self._observer = Observer(timeout=observer_timeout_s)
         self._observer.name = "magnet-file-watcher"
         self._observer.daemon = True
         handler = _Handler()

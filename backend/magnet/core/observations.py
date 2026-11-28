@@ -75,3 +75,6 @@ class FileObservation:
     root: str  # the watched folder this came from
     dest_path: str | None = None  # MOVED only
     count: int = 1  # BURST only: events collapsed into this one
+    # Set when the file arrived through a temporary download name (M1.10); ``ts`` is
+    # then the moment the *temporary* file first appeared — the download start.
+    temp_path: str | None = None

@@ -82,12 +82,13 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
 - [x] **M1.9 Watcher events → observations** — `collectors/file_watcher.py`
   watchdog, **recursive** with skip list (D1); create/modify/rename/move/delete; arrival time recorded immediately; burst batching > 50 events / 2 s in one subtree (D1b).
   Done when: temp-folder tests for each event type, skip-list dirs ignored, a 500-file burst collapses into one activity observation + rescan.
-- [ ] **M1.10 Pending downloads** — `.crdownload/.part/.tmp/.partial/.download`
+- [x] **M1.10 Pending downloads** — `.crdownload/.part/.tmp/.partial/.download`
   Rename to final name continues the same file; temp files never become records.
   Done when: tests for completed rename and abandoned `.part`.
 - [ ] **M1.11 Stability check + dedup** — `files/stability.py`
   3 checks 1 s apart, never opens exclusively; merge events within 2 s.
-  Done when: tests with a slowly written file and a burst of events.
+  Must consult `DownloadTracker.is_pending()` before accepting a file (Firefox placeholder, M1.10). Must treat **delete + create of the same path within seconds** as one replace-save (Word / editors saving via `~WRL*.tmp`, M1.10), not as a deleted file plus a new one.
+  Done when: tests with a slowly written file and a burst of events; Firefox placeholder held until completion; replace-save is one event.
 - [ ] **M1.12 File identity at first sight** — `files/identity.py`, spec §5.4
   Volume serial + FileIdInfo (128-bit), fallback 64-bit; FILE_FLAG_BACKUP_SEMANTICS, full sharing, close immediately.
   Done when: test confirms ID stable across rename; another process can delete the file while identity is read.
