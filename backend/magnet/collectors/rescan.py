@@ -1,0 +1,272 @@
+"""Rescan: catch file events the watcher missed (spec §5.3 "Missed events").
+
+The Windows change API drops events when its buffer overflows (e.g. unzipping a
+large archive), bursts are deliberately collapsed (D1b), and while recording is
+paused nothing is recorded live (D14). The rescanner makes all of that whole by
+comparing a folder on disk with what Magnet has recorded for it:
+
+- on disk, not recorded            → ``created``
+- recorded, size or mtime differ   → ``modified``
+- recorded, no longer on disk      → ``deleted``
+
+Observations carry ``source="rescan"`` and go through the same download tracker
+and stability gate as live events.
+
+When it runs: every ``interval`` (15 min) over all watch roots; at once for a
+root whose watcher reported lost events (overflow); for a subtree when a burst
+there has ended. Requests are de-duplicated, and a request for a folder already
+covered by a pending wider one is dropped. The worker thread runs at Windows
+*background* priority (lower CPU and disk priority, spec §2.8).
+
+What Magnet has recorded comes from a ``KnownFiles`` provider — the database in
+the engine (M1.21), an in-memory snapshot in tests.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import threading
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path, PureWindowsPath
+from typing import Protocol
+
+from magnet.collectors.downloads import is_temp_name
+from magnet.collectors.file_watcher import DEFAULT_SKIP_DIRS, IGNORED_NAMES
+from magnet.collectors.known_folders import is_within
+from magnet.core.clock import Clock
+from magnet.core.logging import get_logger
+from magnet.core.observations import FileEventKind, FileObservation
+
+log = get_logger(__name__)
+
+FileState = tuple[int, int]  # (size, mtime_ns)
+Emit = Callable[[FileObservation], object]
+
+
+class KnownFiles(Protocol):
+    """What Magnet has recorded as present under a folder: path -> (size, mtime_ns)."""
+
+    def known_under(self, folder: str) -> dict[str, FileState]: ...
+
+
+@dataclass
+class SnapshotKnownFiles:
+    """In-memory ``KnownFiles`` (tests, and a cache if ever needed)."""
+
+    files: dict[str, FileState] = field(default_factory=dict)
+
+    def known_under(self, folder: str) -> dict[str, FileState]:
+        return {p: s for p, s in self.files.items() if is_within(p, folder)}
+
+
+def _key(path: str) -> str:
+    return str(PureWindowsPath(path)).casefold()
+
+
+def scan_tree(folder: str, skip_dirs: Iterable[str] = DEFAULT_SKIP_DIRS) -> dict[str, FileState]:
+    """Every regular file under ``folder``: path -> (size, mtime_ns).
+
+    Same filters as the watcher (skip-list folders, Windows' own files) plus
+    temporary download names. Does not follow symlinks or junctions. Uses
+    ``scandir`` metadata only — no file is opened.
+    """
+    skip = frozenset(s.casefold() for s in skip_dirs)
+    found: dict[str, FileState] = {}
+    stack = [folder]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as it:
+                entries = list(it)
+        except OSError:
+            continue  # vanished or no access: nothing to report from it
+        for entry in entries:
+            try:
+                if entry.is_symlink() or entry.is_junction():
+                    # Never follow links out of the watched tree. (A junction is not a
+                    # "symlink" to Python, so it needs its own check — found in M1.14.)
+                    # OneDrive folders are reparse points too, but not junctions: kept.
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    if entry.name.casefold() not in skip:
+                        stack.append(entry.path)
+                    continue
+                if not entry.is_file(follow_symlinks=False):
+                    continue
+                name = entry.name.casefold()
+                if name in IGNORED_NAMES or is_temp_name(entry.path):
+                    continue
+                st = entry.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            found[entry.path] = (st.st_size, st.st_mtime_ns)
+    return found
+
+
+def diff(
+    folder: str, on_disk: dict[str, FileState], known: dict[str, FileState], ts: int, root: str
+) -> list[FileObservation]:
+    """Observations that bring ``known`` in line with ``on_disk`` (sorted by path)."""
+    disk_by_key = {_key(p): (p, s) for p, s in on_disk.items()}
+    known_by_key = {_key(p): (p, s) for p, s in known.items()}
+    out: list[FileObservation] = []
+    for k in sorted(disk_by_key.keys() | known_by_key.keys()):
+        d, kn = disk_by_key.get(k), known_by_key.get(k)
+        if d is not None and kn is None:
+            out.append(FileObservation(ts, FileEventKind.CREATED, d[0], root, source="rescan"))
+        elif d is None and kn is not None:
+            out.append(FileObservation(ts, FileEventKind.DELETED, kn[0], root, source="rescan"))
+        elif d is not None and kn is not None and d[1] != kn[1]:
+            out.append(FileObservation(ts, FileEventKind.MODIFIED, d[0], root, source="rescan"))
+    return out
+
+
+@dataclass(slots=True)
+class RescanStats:
+    scans: int = 0
+    found: int = 0  # observations produced
+    overflows: int = 0
+    errors: int = 0
+    last_error: str | None = None
+
+
+class Rescanner:
+    """Thread-safe request queue + worker. Call ``run_pending()`` or ``start()`` a thread."""
+
+    def __init__(
+        self,
+        roots: Sequence[str | Path],
+        known: KnownFiles,
+        emit: Emit,
+        clock: Clock,
+        *,
+        skip_dirs: Iterable[str] = DEFAULT_SKIP_DIRS,
+        interval_s: float = 15 * 60,
+    ) -> None:
+        self._roots = [str(r) for r in roots]
+        self._known = known
+        self._emit = emit
+        self._clock = clock
+        self._skip = tuple(skip_dirs)
+        self._interval = interval_s
+        self._lock = threading.Lock()
+        self._pending: list[str] = []
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self.stats = RescanStats()
+
+    # ------------------------------------------------------------ requests
+
+    def request(self, folder: str) -> None:
+        """Rescan ``folder`` (a root or a subtree) soon."""
+        with self._lock:
+            if any(is_within(folder, p) for p in self._pending):
+                return  # already covered by a pending wider (or equal) request
+            self._pending = [p for p in self._pending if not is_within(p, folder)]
+            self._pending.append(folder)
+        self._wake.set()
+
+    def request_all(self) -> None:
+        for root in self._roots:
+            self.request(root)
+
+    def on_events_lost(self, root: str) -> None:
+        """The watcher's buffer overflowed for ``root``: events are gone, rescan it now."""
+        self.stats.overflows += 1
+        log.warning("file events lost (buffer overflow); rescanning root")
+        self.request(root)
+
+    def pending(self) -> list[str]:
+        with self._lock:
+            return list(self._pending)
+
+    # ------------------------------------------------------------ work
+
+    def run_pending(self) -> int:
+        """Scan every pending folder now. Returns the number of observations emitted."""
+        with self._lock:
+            todo, self._pending = self._pending, []
+        emitted = 0
+        for folder in todo:
+            emitted += self._scan(folder)
+        return emitted
+
+    def _root_of(self, folder: str) -> str:
+        """The (most specific) watch root containing ``folder``; itself if none does."""
+        containing = [r for r in self._roots if is_within(folder, r)]
+        return max(containing, key=len) if containing else folder
+
+    def _scan(self, folder: str) -> int:
+        try:
+            on_disk = scan_tree(folder, self._skip)
+            known = self._known.known_under(folder)
+            found = diff(folder, on_disk, known, self._clock.now_ms(), self._root_of(folder))
+        except Exception as exc:
+            self.stats.errors += 1
+            self.stats.last_error = f"{type(exc).__name__}: {exc}"
+            log.exception("rescan failed")
+            return 0
+        self.stats.scans += 1
+        self.stats.found += len(found)
+        if found:
+            log.info("rescan found missed changes", extra={"count": len(found)})
+        for obs in found:
+            try:
+                self._emit(obs)
+            except Exception as exc:
+                self.stats.errors += 1
+                self.stats.last_error = f"emit failed: {type(exc).__name__}: {exc}"
+        return len(found)
+
+    # ------------------------------------------------------------ thread
+
+    def start(self) -> Rescanner:
+        self._thread = threading.Thread(target=self._run, name="magnet-rescan", daemon=True)
+        self._thread.start()
+        return self
+
+    def stop(self, timeout_s: float = 10.0) -> None:
+        self._stop.set()
+        self._wake.set()
+        if self._thread is not None:
+            self._thread.join(timeout_s)
+
+    @property
+    def is_alive(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def _run(self) -> None:
+        _background_priority()
+        next_full = self._clock.now_ms() + int(self._interval * 1000)
+        while not self._stop.is_set():
+            self._wake.wait(timeout=min(self._interval, 5.0))
+            self._wake.clear()
+            if self._stop.is_set():
+                return
+            if self._clock.now_ms() >= next_full:
+                self.request_all()
+                next_full = self._clock.now_ms() + int(self._interval * 1000)
+            self.run_pending()
+
+
+def _background_priority() -> bool:
+    """Lower this thread's CPU and I/O priority (Windows background mode)."""
+    if sys.platform != "win32":  # pragma: no cover
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    # Types must be declared: untyped, the pseudo-handle -2 is passed as a 32-bit int
+    # and arrives as an invalid 64-bit handle (ERROR_INVALID_HANDLE) — found in M1.14.
+    k32.GetCurrentThread.restype = wintypes.HANDLE
+    k32.SetThreadPriority.argtypes = [wintypes.HANDLE, ctypes.c_int]
+    k32.SetThreadPriority.restype = wintypes.BOOL
+    thread_mode_background_begin = 0x00010000
+    if not k32.SetThreadPriority(k32.GetCurrentThread(), thread_mode_background_begin):
+        log.warning("could not lower rescan thread priority")
+        return False
+    return True

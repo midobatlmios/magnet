@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.13 done
-**Next up:** M1.14 — Overflow detection + 15-min rescan
+**Current position:** M0 signed off by the user · M1.1–M1.14 done
+**Next up:** M1.15 — Startup catch-up
 
 ---
 
@@ -21,6 +21,19 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M1.14 Overflow detection + 15-min rescan
+- Built:
+  - `collectors/rescan.py` — `scan_tree()` (scandir metadata only, same filters as the watcher + temp download names, never follows symlinks **or junctions**); `diff()` disk vs recorded → `created` / `modified` / `deleted` with `source="rescan"`; `Rescanner`: de-duplicated request queue (a wider pending request absorbs narrower ones), `request_all()`, `on_events_lost(root)`, worker thread at **Windows background priority**, full rescan every `rescan_interval_s` (900). `KnownFiles` protocol (DB in M1.21) + `SnapshotKnownFiles`.
+  - `FileWatcher` handles watchdog's `events_lost` (its Windows buffer-overflow signal): counts `overflows`, calls `on_events_lost(root)`.
+  - `FileObservation.source` ("watcher" / "rescan" / "startup").
+- Bugs found by the tests and fixed: (1) **the rescan walked through a junction** to a folder outside the watched tree (Python doesn't count junctions as symlinks) → explicit `is_junction()` skip; (2) **lowering thread priority silently failed** — untyped ctypes passed the pseudo-handle −2 as a 32-bit int → ERROR_INVALID_HANDLE; types declared. Checked every other ctypes call: all already typed.
+- Live measurement: full rescan of Desktop + Downloads + Pictures = 2,941 files in ~0.3 s.
+- Files changed: backend/magnet/collectors/rescan.py, file_watcher.py, backend/magnet/core/observations.py, backend/magnet/core/config.py, backend/tests/unit/test_rescan.py, backend/tests/integration/test_overflow_rescan.py, docs/*
+- Tests run: `scripts\check.py` all ok — **394 passed** (16 new). Filters match the watcher; junction not followed (real `CreateJunction`); diff incl. case-insensitive paths; **changes made while nobody listened (edit, delete, 2 new files) → exactly 4 observations, untouched files none**; nothing missed → nothing emitted; 300-file burst subtree rescan; request de-duplication; events-lost → root queued; errors counted; thread serves requests and periodic full scans; background priority applies; rescan never opens files. **Integration:** 25 files the real watcher never saw + a lost-events notification through the watcher's real handler → all 25 found, all `source="rescan"`, overflow counted. rescan.py coverage 96%.
+- Gate status: n/a
+- Known limits: a real Windows buffer overflow is simulated via watchdog's own `EventsLostEvent` (forcing a genuine overflow is not reliable in a test). `KnownFiles` from the database comes with M1.21; pause interaction (D14) works through the sink then.
+- Next: M1.15 — startup catch-up.
 
 ### 2026-11-28 — M1.13 Metadata
 - Built:

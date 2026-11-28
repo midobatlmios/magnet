@@ -95,7 +95,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
 - [x] **M1.13 Metadata** — `files/metadata.py`
   Size, timestamps, type from extension + signature for common types.
   Done when: tests over a fixture set of file types.
-- [ ] **M1.14 Overflow detection + 15-min rescan** — `collectors/rescan.py`
+- [x] **M1.14 Overflow detection + 15-min rescan** — `collectors/rescan.py`
   Done when: test simulates overflow; rescan finds files the watcher missed. Also finds files that arrived **during a pause** (D14) and records them without live context.
 - [ ] **M1.15 Startup catch-up**
   Files changed since last run → recorded with "arrived while not running".

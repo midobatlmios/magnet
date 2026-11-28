@@ -78,3 +78,7 @@ class FileObservation:
     # Set when the file arrived through a temporary download name (M1.10); ``ts`` is
     # then the moment the *temporary* file first appeared — the download start.
     temp_path: str | None = None
+    # Who noticed it: "watcher" (live event), "rescan" (found by comparing a folder
+    # with what was recorded, M1.14) or "startup" (catch-up at start, M1.15). Rescan
+    # and startup finds have no live context at arrival.
+    source: str = "watcher"

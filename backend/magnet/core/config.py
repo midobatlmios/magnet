@@ -79,6 +79,8 @@ class Settings(BaseSettings):
     stability_checks: int = Field(default=3, ge=1, le=20)
     stability_interval_s: float = Field(default=1.0, ge=0.2, le=30.0)
     dedup_window_s: float = Field(default=2.0, ge=0.5, le=30.0)
+    # Spec §5.3: periodic rescan of watched folders.
+    rescan_interval_s: float = Field(default=900.0, ge=60.0, le=86_400.0)
 
     @property
     def db_path(self) -> Path:

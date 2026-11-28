@@ -87,6 +87,7 @@ class WatcherHealth:
     skipped: int = 0
     emitted: int = 0
     bursts: int = 0
+    overflows: int = 0  # Windows reported lost events (buffer overflow)
     errors: int = 0
     last_error: str | None = None
 
@@ -294,6 +295,7 @@ class FileWatcher:
         *,
         flush_interval_s: float = 0.5,
         observer_timeout_s: float = 0.2,
+        on_events_lost: Callable[[str], object] | None = None,
     ) -> None:
         from watchdog.events import FileSystemEvent, FileSystemEventHandler
         from watchdog.observers import Observer
@@ -301,9 +303,19 @@ class FileWatcher:
         from magnet.collectors.periodic import PeriodicThread
 
         proc = processor
+        lost = on_events_lost
 
         class _Handler(FileSystemEventHandler):
             def on_any_event(self, event: FileSystemEvent) -> None:
+                if event.event_type == "events_lost":
+                    # Windows' change buffer overflowed: events for this root are gone.
+                    proc.health.overflows += 1
+                    if lost is not None:
+                        try:
+                            lost(_as_str(event.src_path))
+                        except Exception as exc:
+                            proc._note_error(f"events-lost handler failed: {type(exc).__name__}")
+                    return
                 kind = _KINDS.get(event.event_type)
                 if kind is None:
                     return  # opened / closed: not changes
@@ -326,6 +338,7 @@ class FileWatcher:
         self._observer.name = "magnet-file-watcher"
         self._observer.daemon = True
         handler = _Handler()
+        self.handler = handler  # exposed so tests can deliver synthetic events
         for root in self._roots:
             self._observer.schedule(handler, str(root), recursive=True)
         self._flusher = PeriodicThread(processor.flush, flush_interval_s, name="magnet-file-flush")
