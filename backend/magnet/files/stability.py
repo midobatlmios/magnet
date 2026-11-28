@@ -259,7 +259,9 @@ class StabilityGate:
     # ------------------------------------------------------------ internals
 
     def _unchanged_since_release(self, k: str, w: _Waiting) -> bool:
-        if w.obs.kind is not FileEventKind.MODIFIED or w.last_stat is None:
+        # Applies to `created` too: at startup the watcher and the catch-up scan can
+        # both report the same new file; the second one is an echo (M1.15).
+        if w.last_stat is None:
             return False
         prev = self._last_released.get(k)
         return prev is not None and prev[1] == w.last_stat

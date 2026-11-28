@@ -38,6 +38,23 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return local
 
 
+@pytest.fixture(autouse=True)
+def _all_log_calls_run() -> Iterator[None]:
+    """Enable every log level in every test, so each log call really builds a record.
+
+    Found in M1.15: a log call with a reserved field name crashed only when an
+    earlier test had happened to leave logging at INFO. ``setLevel`` (not a plain
+    attribute write) so the logging module's enabled-level cache is cleared.
+    """
+    import logging
+
+    logger = logging.getLogger("magnet")
+    old = logger.level
+    logger.setLevel(logging.DEBUG)
+    yield
+    logger.setLevel(old)
+
+
 @pytest.fixture(scope="session")
 def _migrated_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """One database migrated to head, built once per test session."""

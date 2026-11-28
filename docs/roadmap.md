@@ -97,7 +97,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
   Done when: tests over a fixture set of file types.
 - [x] **M1.14 Overflow detection + 15-min rescan** — `collectors/rescan.py`
   Done when: test simulates overflow; rescan finds files the watcher missed. Also finds files that arrived **during a pause** (D14) and records them without live context.
-- [ ] **M1.15 Startup catch-up**
+- [x] **M1.15 Startup catch-up**
   Files changed since last run → recorded with "arrived while not running".
   Done when: test with engine stopped, files added, engine started.
 

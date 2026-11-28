@@ -106,7 +106,12 @@ def scan_tree(folder: str, skip_dirs: Iterable[str] = DEFAULT_SKIP_DIRS) -> dict
 
 
 def diff(
-    folder: str, on_disk: dict[str, FileState], known: dict[str, FileState], ts: int, root: str
+    folder: str,
+    on_disk: dict[str, FileState],
+    known: dict[str, FileState],
+    ts: int,
+    root: str,
+    source: str = "rescan",
 ) -> list[FileObservation]:
     """Observations that bring ``known`` in line with ``on_disk`` (sorted by path)."""
     disk_by_key = {_key(p): (p, s) for p, s in on_disk.items()}
@@ -115,11 +120,11 @@ def diff(
     for k in sorted(disk_by_key.keys() | known_by_key.keys()):
         d, kn = disk_by_key.get(k), known_by_key.get(k)
         if d is not None and kn is None:
-            out.append(FileObservation(ts, FileEventKind.CREATED, d[0], root, source="rescan"))
+            out.append(FileObservation(ts, FileEventKind.CREATED, d[0], root, source=source))
         elif d is None and kn is not None:
-            out.append(FileObservation(ts, FileEventKind.DELETED, kn[0], root, source="rescan"))
+            out.append(FileObservation(ts, FileEventKind.DELETED, kn[0], root, source=source))
         elif d is not None and kn is not None and d[1] != kn[1]:
-            out.append(FileObservation(ts, FileEventKind.MODIFIED, d[0], root, source="rescan"))
+            out.append(FileObservation(ts, FileEventKind.MODIFIED, d[0], root, source=source))
     return out
 
 

@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.14 done
-**Next up:** M1.15 — Startup catch-up
+**Current position:** M0 signed off by the user · M1.1–M1.15 done
+**Next up:** M1.16 — Zone.Identifier reader (+ check what Firefox writes)
 
 ---
 
@@ -21,6 +21,19 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M1.15 Startup catch-up
+- Built:
+  - `collectors/startup.py` — `catch_up(roots, known, emit, clock, last_run_ms, tracker)`: first run → every existing file as `source="baseline"` (D17); later runs → disk vs record diff as `source="startup"`; temporary downloads found at startup are fed to the `DownloadTracker` first so a `.part` + Firefox placeholder are recognised at once. `find_temp_downloads()`.
+  - `database/repositories/engine_state.py` — heartbeat / clean-stop times, `last_run_ms()` (later of the two), `stopped_cleanly()`; corrupt values read as unknown.
+  - `rescan.diff()` takes a `source`.
+  - Stability gate: the "identical to last release = echo" rule now covers `created` too (watcher and catch-up can both report a file arriving at startup).
+- **Production bug found and fixed:** the catch-up's summary log used `extra={"created": …}`; `created` is a reserved LogRecord field, so the log call raises `KeyError` — the engine's startup would have crashed on its own log line. It only surfaced because test order left logging at INFO. Fixes: renamed fields; **every test now runs with all log levels enabled** (conftest, via `setLevel` so the level cache is cleared) so log calls are always exercised; a guard test scans all source for reserved names in `extra` (and a self-test proving the scanner flags one). 407 tests pass with logging fully on.
+- Files changed: backend/magnet/collectors/startup.py, rescan.py, backend/magnet/database/repositories/engine_state.py, backend/magnet/files/stability.py, backend/tests/conftest.py, backend/tests/unit/test_startup.py, test_log_fields.py, test_stability.py, backend/tests/integration/test_startup_restart.py, docs/*
+- Tests run: `scripts\check.py` all ok — **407 passed** (13 new). First run → baseline only; nothing changed → nothing; changes while stopped → exactly created/modified/deleted as `startup`; several roots; download in progress at startup (placeholder pending, completion yields the real file); temp-file finder respects skip list; emit errors don't stop catch-up; engine_state run/crash/clean-stop sequence; corrupt value; same file reported twice → one. **Integration — the task's "done when": a mini engine (real watcher + tracker + gate, real `engine_state` table) starts (baseline), sees a live file, stops cleanly; while off a file is added, one edited, one deleted; on restart exactly those three come back as `startup`, no second baseline, live watching resumes, clean stop recorded.** Real-disk suites 0 failures in 5 repeated runs. startup.py and engine_state.py coverage 100%.
+- Gate status: n/a
+- Known limits: the heartbeat writer and the real `KnownFiles` from the database are wired in M1.21; files arriving while paused at startup are dropped by the sink and found by the next rescan (D14).
+- Next: M1.16 — Zone.Identifier reader; download a file with Firefox and record exactly what it writes.
 
 ### 2026-11-28 — M1.14 Overflow detection + 15-min rescan
 - Built:

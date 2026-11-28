@@ -211,6 +211,19 @@ def test_quick_real_edit_is_not_mistaken_for_a_duplicate(
     assert gate.stats.duplicates == 0
 
 
+def test_same_file_reported_twice_as_created_is_one(
+    gate: StabilityGate, clock: FakeClock, disk: FakeDisk, out: list[FileObservation]
+) -> None:
+    """Startup: the watcher and the catch-up scan both report a file that just arrived."""
+    disk.write("new.pdf", 7, 7)
+    gate.submit(ob(T0, C, "new.pdf"))
+    run(gate, clock, 3)
+    gate.submit(ob(T0 + 4 * SEC, C, "new.pdf", source="startup"))
+    run(gate, clock, 3)
+    assert kinds(out) == [(C, "new.pdf")]
+    assert gate.stats.duplicates == 1
+
+
 def test_real_later_edit_is_kept(
     gate: StabilityGate, clock: FakeClock, disk: FakeDisk, out: list[FileObservation]
 ) -> None:
