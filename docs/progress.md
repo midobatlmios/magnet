@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.2 done
-**Next up:** M1.3 — Exclusions + redaction
+**Current position:** M0 signed off by the user · M1.1–M1.3 done
+**Next up:** M1.4 — Pause / resume
 
 ---
 
@@ -21,6 +21,21 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M1.3 Exclusions + redaction
+- Built:
+  - `core/observations.py` — `ContextEvent` (moved here from models so collectors and attribution don't depend on the database) and frozen `WindowObservation` with `stripped()`.
+  - `privacy/exclusions.py` — pure `ExclusionSet.from_rules()`: process (case-insensitive name, falls back to the exe path's file name), title regex (case-insensitive search; **an invalid regex fails closed** and is matched as literal text), folder prefix (whole path components, `/` or `\`, case-insensitive, Unicode), extension (with or without dot).
+  - `privacy/redaction.py` — `PrivacyFilter.apply()`: excluded app *or* sensitive title → only ts, event and idle survive, `excluded=True` (no process name, path, PID, handle or title). `update()` swaps rules at runtime; `path_allowed()` for the file watcher.
+  - `collectors/context_sink.py` — `ContextSink.record()`: the only route from a collector to the write queue, always through the filter.
+  - `database/repositories/exclusions.py` — loads enabled rules from `excluded_patterns`.
+  - Test speed: session-scoped migrated template DB + `migrated_db` / `engine` fixtures in conftest (copy instead of migrate per test).
+  - `scripts/check.py` coverage guard now also covers `privacy/`.
+- Files changed: backend/magnet/core/observations.py, backend/magnet/privacy/{exclusions,redaction}.py, backend/magnet/collectors/context_sink.py, backend/magnet/database/repositories/exclusions.py, backend/magnet/database/models.py, backend/scripts/check.py, backend/tests/conftest.py, backend/tests/unit/test_privacy.py (+ two test files switched to shared fixtures), docs/*
+- Tests run: `scripts\check.py` all ok — **122 passed** (25 new). End to end with the shipped defaults through a real WriteQueue: 4 secret titles (Google sign-in, bank login, Firefox Private Browsing, verification code) → the whole `context_log` row dump contains neither the title **nor "firefox"**; KeePassXC stored as a bare excluded marker; a normal VS Code window stored in full; a user-added WhatsApp rule applies; disabled rules ignored. Coverage: exclusions 100%, redaction 95%, context_sink 100%.
+- Gate status: n/a
+- Known limits: rules are loaded once and swapped with `update()`; nothing triggers a reload yet (comes with the Settings page / CLI). `database/repositories` imports `privacy` types — a small coupling, acceptable. Suite ~42 s; remaining time is mostly tests that exercise migrations themselves.
+- Next: M1.4 — pause / resume.
 
 ### 2026-11-28 — M1.2 Write queue + magnet.lock
 - Built:

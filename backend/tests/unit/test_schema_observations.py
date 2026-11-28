@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -28,15 +27,6 @@ from magnet.database.models import (
 )
 
 OBSERVATION_TABLES = {"context_log", "files", "file_events", "file_origins", "excluded_patterns"}
-
-
-@pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    db = tmp_path / "magnet.db"
-    migrate.upgrade(db)
-    eng = create_db_engine(db)
-    yield eng
-    eng.dispose()
 
 
 def make_file(session: Session, **kw: object) -> FileRow:

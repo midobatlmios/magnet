@@ -4,26 +4,14 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Iterator
-from pathlib import Path
 
 import pytest
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from magnet.core.logging import correlation, get_correlation_id
-from magnet.database import migrate
-from magnet.database.engine import create_db_engine
 from magnet.database.models import ContextEvent, ContextLogRow, EngineStateRow
 from magnet.database.write_queue import WriteQueue, WriterStoppedError
-
-
-@pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    db = tmp_path / "magnet.db"
-    migrate.upgrade(db)
-    eng = create_db_engine(db)
-    yield eng
-    eng.dispose()
 
 
 @pytest.fixture

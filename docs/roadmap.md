@@ -59,7 +59,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
   Done when: tests show concurrent producers, ordered commits, clean shutdown with no lost items; engine refuses to start while lock held.
 
 ### Privacy (must exist before anything real is recorded)
-- [ ] **M1.3 Exclusions + redaction** — `privacy/exclusions.py`, `privacy/redaction.py`, spec §5.2, §10
+- [x] **M1.3 Exclusions + redaction** — `privacy/exclusions.py`, `privacy/redaction.py`, spec §5.2, §10
   Process, title regex, path, extension matching. Excluded app → store only "excluded app active" + timestamp. Default set includes Firefox "Private Browsing" windows.
   Done when: tests prove excluded titles never reach the write queue.
 - [ ] **M1.4 Pause / resume** — CLI `magnet pause [--for 1h]`, `magnet resume`

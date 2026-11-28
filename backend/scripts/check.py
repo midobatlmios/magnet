@@ -9,7 +9,8 @@ Usage (from ``backend/``)::
 Every tool runs as ``python -m …`` because Smart App Control blocks the unsigned
 ``.venv\\Scripts\\*.exe`` launchers on the dev machine (architecture.md D13).
 
-Coverage rule (spec §17): at least 80% in attribution/, files/ and database/.
+Coverage rule (spec §17): at least 80% in attribution/, files/ and database/,
+plus privacy/ (a privacy bug leaks data).
 """
 
 from __future__ import annotations
@@ -23,7 +24,12 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parent.parent
 PY = sys.executable
 COVERAGE_MIN = 80
-COVERAGE_PACKAGES = ["magnet/attribution/*", "magnet/files/*", "magnet/database/*"]
+COVERAGE_PACKAGES = [
+    "magnet/attribution/*",
+    "magnet/files/*",
+    "magnet/database/*",
+    "magnet/privacy/*",  # not in spec §17, but a privacy bug leaks data
+]
 
 LINT_IMPORTS = (
     "import sys; from importlinter.cli import lint_imports_command; "
@@ -49,7 +55,7 @@ def steps(fast: bool, no_windows: bool) -> list[tuple[str, list[str]]]:
     if not fast:
         result.append(
             (
-                f"coverage >= {COVERAGE_MIN}% (attribution, files, database)",
+                f"coverage >= {COVERAGE_MIN}% (attribution, files, database, privacy)",
                 [
                     PY,
                     "-m",

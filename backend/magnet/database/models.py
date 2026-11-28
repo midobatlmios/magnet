@@ -27,6 +27,8 @@ from sqlalchemy import (
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from magnet.core.observations import ContextEvent as ContextEvent  # re-exported
+
 # Deterministic constraint names, required for SQLite batch migrations.
 NAMING_CONVENTION = {
     "ix": "ix_%(column_0_N_label)s",
@@ -58,24 +60,6 @@ def new_public_id() -> str:
 
 
 # ------------------------------------------------------------------ enums
-
-
-class ContextEvent(StrEnum):
-    """What a context_log row records (spec §4.4, §5.2)."""
-
-    FOREGROUND = "foreground"  # foreground window changed
-    TITLE_CHANGE = "title_change"  # foreground window's title changed
-    POLL = "poll"  # 5-second safety-net sample
-    IDLE_START = "idle_start"
-    IDLE_END = "idle_end"
-    LOCK = "lock"
-    UNLOCK = "unlock"
-    SUSPEND = "suspend"
-    RESUME = "resume"
-    PAUSED = "paused"  # user paused recording
-    UNPAUSED = "unpaused"
-    ENGINE_START = "engine_start"
-    ENGINE_STOP = "engine_stop"
 
 
 class FileStatus(StrEnum):
