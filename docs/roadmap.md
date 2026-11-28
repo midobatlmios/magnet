@@ -71,7 +71,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
   Done when: unit tests with a simulated event source; one `windows`-marked test on real hooks.
 - [x] **M1.6 5-second safety poll** — same module
   Done when: test shows a missed hook event is caught by the poll without duplicates.
-- [ ] **M1.7 Idle detection** — `collectors/idle.py`
+- [x] **M1.7 Idle detection** — `collectors/idle.py`
   GetLastInputInfo, 5 min default; lock/sleep ends session.
   Done when: tests with a fake input source and fake clock.
 

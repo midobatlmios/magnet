@@ -63,6 +63,9 @@ class Settings(BaseSettings):
     title_retention_days: int = Field(default=30, ge=1, le=3650)
     # Spec §5.2: safety-net poll behind the window hooks.
     window_poll_interval_s: float = Field(default=5.0, ge=1.0, le=60.0)
+    # Spec §5.2: idle after this long without keyboard or mouse input.
+    idle_threshold_s: int = Field(default=300, ge=30, le=7200)
+    idle_check_interval_s: float = Field(default=5.0, ge=1.0, le=60.0)
 
     @property
     def db_path(self) -> Path:

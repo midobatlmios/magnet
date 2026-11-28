@@ -113,6 +113,22 @@ kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 kernel32.CloseHandle.restype = wintypes.BOOL
 
 
+class LASTINPUTINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
+
+DESKTOP_SWITCHDESKTOP = 0x0100
+
+user32.GetLastInputInfo.argtypes = [ctypes.POINTER(LASTINPUTINFO)]
+user32.GetLastInputInfo.restype = wintypes.BOOL
+kernel32.GetTickCount.argtypes = []
+kernel32.GetTickCount.restype = wintypes.DWORD
+user32.OpenInputDesktop.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+user32.OpenInputDesktop.restype = wintypes.HANDLE
+user32.CloseDesktop.argtypes = [wintypes.HANDLE]
+user32.CloseDesktop.restype = wintypes.BOOL
+
+
 # ------------------------------------------------------------------ window queries
 
 
@@ -152,3 +168,27 @@ class Win32WindowApi:
             return buf.value
         finally:
             kernel32.CloseHandle(handle)
+
+
+# ------------------------------------------------------------------ input and session state
+
+
+class Win32InputApi:
+    """Real implementation of ``idle.InputApi``. Reads only; no keyboard or mouse hooks."""
+
+    def idle_ms(self) -> int:
+        """Milliseconds since the last keyboard or mouse input in this session."""
+        info = LASTINPUTINFO()
+        info.cbSize = ctypes.sizeof(LASTINPUTINFO)
+        if not user32.GetLastInputInfo(ctypes.byref(info)):
+            raise OSError(ctypes.get_last_error(), "GetLastInputInfo failed")
+        # Both are 32-bit tick counts; the subtraction wraps correctly every ~49.7 days.
+        return (int(kernel32.GetTickCount()) - int(info.dwTime)) & 0xFFFFFFFF
+
+    def is_locked(self) -> bool:
+        """True while the workstation is locked (the input desktop is not ours)."""
+        desk = user32.OpenInputDesktop(0, False, DESKTOP_SWITCHDESKTOP)
+        if not desk:
+            return True
+        user32.CloseDesktop(desk)
+        return False

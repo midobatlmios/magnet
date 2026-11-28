@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.6 done
-**Next up:** M1.7 — Idle detection
+**Current position:** M0 signed off by the user · M1.1–M1.7 done
+**Next up:** M1.8 — Known folders
 
 ---
 
@@ -21,6 +21,18 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M1.7 Idle detection
+- Built:
+  - `collectors/idle.py` — `IdleDetector.check()` (run every 5 s): emits only on change — `idle_start` / `idle_end` (no input for `idle_threshold_s`, default 300; timestamps back-dated to the last input), `lock` / `unlock`, `suspend` / `resume` (gap between checks ≥ max(6 × interval, 60 s); suspend stamped at the last check before the gap). Errors in the API or emit are counted, never raised.
+  - `collectors/win32.py` — `Win32InputApi`: `idle_ms()` via GetLastInputInfo/GetTickCount (wrap-safe 32-bit maths), `is_locked()` via OpenInputDesktop. Read-only; no keyboard or mouse hooks.
+  - Settings `idle_threshold_s` (300, 30–7200) and `idle_check_interval_s` (5).
+  - Architecture D15: polling instead of session/power messages.
+- Files changed: backend/magnet/collectors/idle.py, win32.py, backend/magnet/core/config.py, backend/tests/unit/test_idle.py, backend/tests/windows/test_window_hooks_real.py, docs/*
+- Tests run: `scripts\check.py` all ok — **203 passed** (16 new). Fake clock + fake input: 17 minutes of typing → nothing; idle_start back-dated to last input; idle_end at the moment of input; 60 idle minutes → one event; exact threshold; lock/unlock without repeats; long lock → lock, idle_start, unlock, idle_end; overnight gap → suspend at last check + resume at wake; 50 s slow check is not sleep; first check never reports sleep; API and emit errors counted; settings validated; idle_start stored through the real sink with no title/process. Real Windows: idle time and lock state readable (live: 49.7 s idle, unlocked). idle.py coverage 100%.
+- Gate status: n/a
+- Known limits: lock/sleep accuracy is one check interval (5 s). Sleep detection relies on the wall clock; a manual clock change of more than 60 s would look like a sleep (rare).
+- Next: M1.8 — known folders (SHGetKnownFolderPath).
 
 ### 2026-11-28 — M1.6 5-second safety poll
 - Built:

@@ -108,3 +108,15 @@ def test_stop_is_idempotent_and_safe_before_start() -> None:
     hooks = WinEventHookThread(lambda *_: None).start()
     hooks.stop()
     hooks.stop()
+
+
+# ------------------------------------------------------------------ M1.7 input state
+
+
+def test_real_idle_time_and_lock_state() -> None:
+    from magnet.collectors.win32 import Win32InputApi
+
+    api = Win32InputApi()
+    idle = api.idle_ms()
+    assert 0 <= idle < 2**32
+    assert isinstance(api.is_locked(), bool)
