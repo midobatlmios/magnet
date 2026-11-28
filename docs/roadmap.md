@@ -119,7 +119,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
   Done when: test against a fixture places.sqlite; off by default.
 
 ### Assembly
-- [ ] **M1.21 Engine main loop** — `main.py`
+- [x] **M1.21 Engine main loop** — `engine/engine.py`, `engine/pipeline.py`, `magnet run`
   Wire collectors → queue → writer; full pipeline per spec §5.3 in one transaction.
   Done when: integration test: new file in temp watched folder → file, event, origin rows written.
 - [ ] **M1.22 Retention** — `privacy/retention.py`

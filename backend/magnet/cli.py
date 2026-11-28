@@ -62,7 +62,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="pause for a while, e.g. 30m, 1h, 1h30m, 90s (max 7 days)",
     )
     commands.add_parser("resume", help="resume recording")
+    commands.add_parser("run", help="run the engine in this window until Ctrl+C")
     return parser
+
+
+def _run(settings: Settings, out: TextIO) -> int:
+    import threading
+
+    from magnet.core.logging import setup_logging
+    from magnet.engine.engine import MagnetEngine
+
+    setup_logging(settings)
+    engine = MagnetEngine(settings)
+    print(f"Magnet engine starting (data: {settings.data_dir}). Press Ctrl+C to stop.", file=out)
+    engine.run_until(threading.Event())
+    print("Magnet engine stopped.", file=out)
+    return EXIT_OK
 
 
 _DURATION = re.compile(r"(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?")
@@ -151,6 +166,8 @@ def main(
             return _pause(settings, out, args.duration)
         if args.command == "resume":
             return _resume(settings, out)
+        if args.command == "run":
+            return _run(settings, out)
     except MagnetError as exc:
         print(f"error: {exc}", file=err)
         return EXIT_ERROR

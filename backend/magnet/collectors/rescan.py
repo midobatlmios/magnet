@@ -105,6 +105,15 @@ def scan_tree(folder: str, skip_dirs: Iterable[str] = DEFAULT_SKIP_DIRS) -> dict
     return found
 
 
+def _same_state(disk: FileState, known: FileState) -> bool:
+    """Same size and same modified time at millisecond precision (what the DB stores).
+
+    Comparing nanoseconds would report every recorded file as modified on every
+    rescan, because the database keeps milliseconds (found wiring M1.21).
+    """
+    return disk[0] == known[0] and disk[1] // 1_000_000 == known[1] // 1_000_000
+
+
 def diff(
     folder: str,
     on_disk: dict[str, FileState],
@@ -123,7 +132,7 @@ def diff(
             out.append(FileObservation(ts, FileEventKind.CREATED, d[0], root, source=source))
         elif d is None and kn is not None:
             out.append(FileObservation(ts, FileEventKind.DELETED, kn[0], root, source=source))
-        elif d is not None and kn is not None and d[1] != kn[1]:
+        elif d is not None and kn is not None and not _same_state(d[1], kn[1]):
             out.append(FileObservation(ts, FileEventKind.MODIFIED, d[0], root, source=source))
     return out
 

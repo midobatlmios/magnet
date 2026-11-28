@@ -3,10 +3,25 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.19 done (M1.20b deferred to after the 7-day run)
-**Next up:** M1.21 — engine main loop (M1.20 dropped: user uses only Firefox)
+**Current position:** M0 signed off by the user · M1.1–M1.19, M1.21 done (M1.20 dropped; M1.20b deferred)
+**Next up:** M1.22 — retention · M1.23 `magnet status` · M1.24 footprint · then the 7-day run (needs the user's go-ahead to start recording for real)
 
 ---
+
+### 2026-11-28 — M1.21 Engine main loop
+- Built:
+  - `database/repositories/files.py` — one write command per file change: `record_present` (find by **identity first**, then `path_key`; a known identity at a new path becomes a `moved` event — follows files moved while Magnet wasn't looking; replace-saves take the new identity), `record_moved` (falls back to a new record if the old path is unknown), `record_deleted` (status `missing`, never deleted), `present_under` (index-friendly prefix range on `path_key`); origins upserted one row per source.
+  - Migration **0003**: `files.baseline` (D17) and indexed `files.path_key` (Python `casefold`, backfilled) — because SQLite's `lower()` folds only ASCII.
+  - `engine/pipeline.py` — `FilePipeline.handle()`: burst → nothing (rescan follows); pause → dropped (D14); excluded path → dropped (moved *into* an excluded place → old record marked missing); then metadata, identity, Zone.Identifier (with download start when the file came through a temp name), EXIF for images, screenshot context for live screenshots — none of the reads for OneDrive online-only files; then **one** write (record + event + origins). Correlation ID per file; never raises.
+  - `engine/engine.py` — `MagnetEngine.start()` in dependency order (lock → migrate → writer → exclusions/pause/history → `engine_start` + heartbeat → folders → gate/tracker/pipeline → watcher **before** catch-up → rescanner → window collector (poll + hooks) → idle → housekeeping 1 s, heartbeat 60 s); `stop()` in reverse, each step guarded, `engine_stop` marker and clean-stop time recorded, lock released. A failed start unwinds what started. Windows APIs injectable. `DbKnownFiles` for rescans/catch-up.
+  - `ContextSink(on_stored=…)` feeds the screenshot history with exactly what is stored; `magnet run` CLI.
+- Bugs found while wiring: (1) rescans would have reported **every** recorded file as modified — the DB stores modified time in ms, the disk in ns → compare at ms; (2) path matching would have failed for non-ASCII upper case → `path_key`; (3) **short pauses left no `paused` marker** (housekeeping every 5 s) → 1 s.
+- Files changed: backend/magnet/engine/{__init__,engine,pipeline}.py, backend/magnet/database/repositories/files.py, backend/magnet/database/models.py, migrations/versions/0003_files_baseline_flag_and_path_key.py, backend/magnet/collectors/{context_sink,rescan}.py, backend/magnet/cli.py, backend/tests/unit/test_files_repo.py, test_pipeline.py, backend/tests/integration/test_engine.py, docs/*
+- Tests run: `scripts\check.py` all ok — **521 passed** (23 new). Repository (10): create/modify, identity follows a move, `ÉCOLE` = `école`, replace-save identity, missing not deleted, back again, moves, origins upsert, flags, prefix query (`DesktopOld` excluded). Pipeline (9): zone + download start, EXIF, placeholder not read, delete/move, moved into excluded folder, exclusions, pause, vanished/burst/errors, startup/baseline. **Engine integration (4, real disk + real SQLite, simulated window/input/folder lookups): existing file → baseline; a new download with Zone.Identifier → `files` + `file_events` (created, watcher) + `file_origins` (zone 3, referrer) rows; engine_start/poll/engine_stop markers, clean stop, lock released; screenshot → origin with the VS Code project window although Firefox was in front by processing time; restart → file added while off recorded as arrived-while-not-running, `.kdbx` exclusion added while off honoured, file written during a pause not recorded live and found on the next start, paused/unpaused markers stored; a second engine refused while one runs.** 0 failures in 3 repeated runs. Coverage: pipeline 99%, files repo 99%, engine 80% (uncovered: start-failure unwinding, real hooks, Ctrl+C loop). The real `%LOCALAPPDATA%\Magnet` was never created — nothing has run on the user's real files yet.
+- Gate status: n/a
+- Known limits: attribution not wired yet (M3). Retention (M1.22) and `magnet status` (M1.23) still to do before the 7-day run.
+- Next: M1.22 — retention.
+
 
 ### 2026-11-28 — M1.20 dropped
 - User stopped M1.20 at the start: **"I don't use Edge, I use only Firefox."** The Chrome/Edge history reader is removed from V1; the one uncommitted helper (a full-sharing file copy) was reverted, nothing else had been written. environment.md and roadmap.md corrected (Edge: installed, not used). Firefox history (M1.20b) stays deferred until the 7-day run.

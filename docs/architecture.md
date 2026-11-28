@@ -94,6 +94,7 @@ Interfaces between modules are typed dataclasses / Protocols in each package's `
 | `files` | **Add** `in_project_path` (bool, at arrival) | D1a: report metrics with and without these files |
 | `files` | **Add** `public_id`, `arrived_while_not_running` | Spec §9 "random public ID" convention; spec §5.3 startup-catch-up flag had no column (M1.1) |
 | `files` | `volume_serial` / `file_id_128` nullable | Identity can fail (access denied); the file is still recorded. Unique pair still enforced when present (M1.1) |
+| `files` | **Add** `baseline` (D17) and `path_key` (indexed, Python `casefold` of `current_path`) — migration 0003 | SQLite's `lower()` folds only ASCII, so `ÉCOLE` ≠ `école`; Windows paths are case-insensitive (M1.21) |
 | `file_origins` | **Add** `zone_id` | Zone.Identifier's ZoneId is useful on its own (M1.1) |
 | `file_events`, `file_origins` | FK to `files` with `ON DELETE RESTRICT` | Spec §5.4: never delete a file's record or its history (M1.1) |
 | `excluded_patterns` | Title patterns are case-insensitive regexes; `sign in` / `log in` use word boundaries | Plain words over-matched "design in…", "dialog in…" (M1.1) |

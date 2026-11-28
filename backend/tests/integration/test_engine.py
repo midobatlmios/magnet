@@ -1,0 +1,278 @@
+"""M1.21 'done when': the whole engine on a real temp disk and database.
+
+Only Windows' window / input / known-folder lookups are simulated; the watcher,
+download tracker, stability gate, pipeline, write queue, lock, migrations and
+SQLite are all real. Nothing touches the user's real folders.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+from sqlalchemy import Engine, create_engine, select
+from sqlalchemy.orm import Session
+
+from magnet.collectors.known_folders import KNOWN_FOLDER_IDS
+from magnet.core.clock import SystemClock
+from magnet.core.config import Settings, load_settings
+from magnet.core.observations import ContextEvent
+from magnet.database.engine import sqlite_url
+from magnet.database.lock import LockHeldError, WriteLock
+from magnet.database.models import (
+    ContextLogRow,
+    ExcludedPatternRow,
+    ExclusionKind,
+    FileEventRow,
+    FileEventSource,
+    FileEventType,
+    FileOriginRow,
+    FileRow,
+    OriginSource,
+)
+from magnet.database.repositories import engine_state
+from magnet.engine.engine import MagnetEngine
+from magnet.privacy.pause import PauseControl
+from tests.fakes import CODE, FIREFOX, FakeWindow, FakeWindowApi
+
+
+@dataclass
+class FakeFolders:
+    paths: dict[str, Path]
+
+    def known_folder_path(self, folder_id: str) -> str | None:
+        for name, fid in KNOWN_FOLDER_IDS.items():
+            if fid == folder_id and name in self.paths:
+                return str(self.paths[name])
+        return None
+
+
+class StillUser:
+    def idle_ms(self) -> int:
+        return 0
+
+    def is_locked(self) -> bool:
+        return False
+
+
+def wait_for(cond: Callable[[], bool], timeout: float = 20.0) -> bool:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.1)
+    return cond()
+
+
+@pytest.fixture
+def home(tmp_path: Path) -> dict[str, Path]:
+    h = tmp_path / "home"
+    folders = {
+        "desktop": h / "Desktop",
+        "downloads": h / "Downloads",
+        "pictures": h / "Pictures",
+        "screenshots": h / "Pictures" / "Screenshots",
+    }
+    for p in folders.values():
+        p.mkdir(parents=True, exist_ok=True)
+    return folders
+
+
+@pytest.fixture
+def settings(tmp_path: Path) -> Settings:
+    return load_settings(data_dir=tmp_path / "data", stability_interval_s=0.2)
+
+
+@pytest.fixture
+def windows() -> FakeWindowApi:
+    api = FakeWindowApi(
+        windows={
+            CODE: FakeWindow(
+                11, "api.ts - smart-task-manager - Visual Studio Code", r"C:\VS Code\Code.exe"
+            ),
+            FIREFOX: FakeWindow(
+                22, "Releases · me/smart-task-manager — Mozilla Firefox", r"C:\Mozilla\firefox.exe"
+            ),
+        }
+    )
+    api.foreground = CODE
+    return api
+
+
+def make_engine(settings: Settings, home: dict[str, Path], windows: FakeWindowApi) -> MagnetEngine:
+    return MagnetEngine(
+        settings,
+        window_api=windows,
+        input_api=StillUser(),
+        folder_api=FakeFolders(home),
+        use_hooks=False,
+        use_defaults=False,
+        gate_tick_s=0.05,
+    )
+
+
+@pytest.fixture
+def db(settings: Settings) -> Iterator[Callable[[], Session]]:
+    eng: Engine | None = None
+
+    def open_session() -> Session:
+        nonlocal eng
+        if eng is None:
+            eng = create_engine(sqlite_url(settings.db_path))
+        return Session(eng)
+
+    yield open_session
+    if eng is not None:
+        eng.dispose()
+
+
+def file_row(db: Callable[[], Session], name: str) -> FileRow | None:
+    with db() as s:
+        return s.scalars(select(FileRow).where(FileRow.original_name == name)).first()
+
+
+def put_zone(path: Path, text: str) -> None:
+    if sys.platform == "win32":
+        with open(f"{path}:Zone.Identifier", "w", encoding="utf-8", newline="") as fh:  # noqa: PTH123
+            fh.write(text)
+
+
+def test_new_file_becomes_file_event_and_origin_rows(
+    settings: Settings, home: dict[str, Path], windows: FakeWindowApi, db: Callable[[], Session]
+) -> None:
+    (home["desktop"] / "cv.pdf").write_bytes(b"%PDF-1.7 existing")  # before the first start
+    engine = make_engine(settings, home, windows).start()
+    try:
+        assert engine.parts.catch_up is not None and engine.parts.catch_up.first_run
+        assert wait_for(lambda: file_row(db, "cv.pdf") is not None)
+
+        # --- the new file: a download with its Zone.Identifier
+        dl = home["downloads"] / "smart-task-manager-main.zip"
+        dl.write_bytes(b"PK\x03\x04" + bytes(2_000))
+        put_zone(
+            dl,
+            "[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://github.com/me/smart-task-manager\r\nHostUrl=https://codeload.github.com/me/smart-task-manager/zip/main\r\n",
+        )
+        assert wait_for(lambda: file_row(db, "smart-task-manager-main.zip") is not None)
+        time.sleep(0.5)
+    finally:
+        engine.stop()
+
+    with db() as s:
+        baseline = s.scalars(select(FileRow).where(FileRow.original_name == "cv.pdf")).one()
+        assert baseline.baseline and not baseline.arrived_while_not_running
+
+        f = s.scalars(
+            select(FileRow).where(FileRow.original_name == "smart-task-manager-main.zip")
+        ).one()
+        assert not f.baseline
+        assert f.file_type == "archive" and f.size == 2_004
+        assert f.path_key == str(dl).casefold()
+        if sys.platform == "win32":
+            assert (
+                f.volume_serial is not None
+                and f.file_id_128 is not None
+                and len(f.file_id_128) == 16
+            )
+        ev = s.scalars(select(FileEventRow).where(FileEventRow.file_id == f.id)).all()
+        assert [(e.event_type, e.source) for e in ev] == [
+            (FileEventType.CREATED, FileEventSource.WATCHER)
+        ]
+        if sys.platform == "win32":
+            origin = s.scalars(select(FileOriginRow).where(FileOriginRow.file_id == f.id)).one()
+            assert origin.source is OriginSource.ZONE_IDENTIFIER and origin.zone_id == 3
+            assert origin.referrer_url == "https://github.com/me/smart-task-manager"
+
+        events = [r.event for r in s.scalars(select(ContextLogRow).order_by(ContextLogRow.id))]
+        assert events[0] is ContextEvent.ENGINE_START and events[-1] is ContextEvent.ENGINE_STOP
+        assert ContextEvent.POLL in events  # the window in front at start was recorded
+        assert engine_state.stopped_cleanly(s)
+
+    with WriteLock(settings.data_dir):  # the engine released its lock
+        pass
+
+
+def test_screenshot_gets_window_context(
+    settings: Settings, home: dict[str, Path], windows: FakeWindowApi, db: Callable[[], Session]
+) -> None:
+    engine = make_engine(settings, home, windows).start()
+    try:
+        shot = home["screenshots"] / "Screenshot 2026-11-28 223000.png"
+        shot.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(3_000))
+        time.sleep(0.5)
+        windows.foreground = FIREFOX  # user moves on before the file is processed
+        assert engine.parts.collector is not None
+        engine.parts.collector.on_foreground(FIREFOX)
+        assert wait_for(lambda: file_row(db, shot.name) is not None)
+        time.sleep(0.5)
+    finally:
+        engine.stop()
+    with db() as s:
+        f = s.scalars(select(FileRow).where(FileRow.original_name == shot.name)).one()
+        origin = s.scalars(
+            select(FileOriginRow).where(
+                FileOriginRow.file_id == f.id, FileOriginRow.source == OriginSource.SCREENSHOT
+            )
+        ).one()
+        raw = json.loads(origin.raw_json or "{}")
+        assert raw["process_name"] == "Code.exe"
+        assert "smart-task-manager" in raw["window_title"]
+
+
+def test_restart_catches_up_and_respects_exclusions_and_pause(
+    settings: Settings, home: dict[str, Path], windows: FakeWindowApi, db: Callable[[], Session]
+) -> None:
+    make_engine(settings, home, windows).start().stop()  # first run: empty baseline
+
+    # While stopped: a new file arrives, and the user adds an exclusion for .kdbx
+    (home["desktop"] / "while-off.docx").write_bytes(b"PK\x03\x04 doc")
+    with db() as s, s.begin():
+        s.add(ExcludedPatternRow(kind=ExclusionKind.EXTENSION, pattern=".kdbx"))
+
+    engine = make_engine(settings, home, windows).start()
+    try:
+        assert engine.parts.catch_up is not None and not engine.parts.catch_up.first_run
+        assert wait_for(lambda: file_row(db, "while-off.docx") is not None)
+        (home["desktop"] / "vault.kdbx").write_bytes(b"secret")
+        PauseControl(settings.data_dir, SystemClock()).pause()
+        time.sleep(0.3)
+        (home["desktop"] / "during-pause.txt").write_text("private", encoding="utf-8")
+        time.sleep(4.0)  # long enough for the hold + stability checks
+        PauseControl(settings.data_dir, SystemClock()).resume()
+        time.sleep(1.0)
+    finally:
+        engine.stop()
+
+    off = file_row(db, "while-off.docx")
+    assert off is not None and off.arrived_while_not_running
+    assert file_row(db, "vault.kdbx") is None  # excluded extension: never recorded
+    assert file_row(db, "during-pause.txt") is None  # paused: not recorded live (D14)
+
+    # The next start finds the paused-time file (as "arrived while not running"):
+    engine = make_engine(settings, home, windows).start()
+    try:
+        assert wait_for(lambda: file_row(db, "during-pause.txt") is not None)
+    finally:
+        engine.stop()
+    assert file_row(db, "vault.kdbx") is None
+    with db() as s:
+        events = [r.event for r in s.scalars(select(ContextLogRow).order_by(ContextLogRow.id))]
+    assert ContextEvent.PAUSED in events and ContextEvent.UNPAUSED in events
+
+
+def test_second_engine_refused_while_one_runs(
+    settings: Settings, home: dict[str, Path], windows: FakeWindowApi
+) -> None:
+    first = make_engine(settings, home, windows).start()
+    try:
+        with pytest.raises(LockHeldError):
+            make_engine(settings, home, windows).start()
+    finally:
+        first.stop()
+    second = make_engine(settings, home, windows).start()  # free again
+    second.stop()

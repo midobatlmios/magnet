@@ -1,0 +1,204 @@
+"""The file pipeline (spec §5.3 steps 5-8): a stable file event → one database write.
+
+Called by the stability gate with each released observation. For a file that
+exists now it gathers, in this order:
+
+1. privacy and pause — an excluded path is never recorded; while paused nothing
+   is recorded live (D14: the next rescan finds it later);
+2. identity (M1.12) and metadata (M1.13) — if the file is already gone, nothing;
+3. origins — Zone.Identifier (M1.16), screenshot context as of arrival (M1.19),
+   EXIF capture time for images (M1.18); none of them for OneDrive online-only
+   files (reading would download them);
+
+then submits **one** write command: file record + event + origins in a single
+transaction (step 8). Attribution (M3) will hook in here.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from concurrent.futures import Future
+from dataclasses import dataclass
+
+from sqlalchemy.orm import Session
+
+from magnet.collectors.known_folders import WatchedFolder
+from magnet.core.logging import Sensitive, correlation, get_logger
+from magnet.core.observations import FileEventKind, FileObservation
+from magnet.database.models import FileEventSource, FileEventType, OriginSource
+from magnet.database.repositories import files as repo
+from magnet.database.write_queue import WriteQueue
+from magnet.files.identity import FileIdentity, get_identity
+from magnet.files.metadata import FileMetadata, read_metadata
+from magnet.origin.exif import ExifInfo, read_exif
+from magnet.origin.screenshot import ForegroundHistory, is_screenshot
+from magnet.origin.zone_identifier import ZoneInfo, read_zone_identifier
+from magnet.privacy.pause import PauseControl
+from magnet.privacy.redaction import PrivacyFilter
+
+log = get_logger(__name__)
+
+_SOURCES = {
+    "watcher": FileEventSource.WATCHER,
+    "rescan": FileEventSource.RESCAN,
+    "startup": FileEventSource.STARTUP,
+    "baseline": FileEventSource.STARTUP,
+}
+_KINDS = {
+    FileEventKind.CREATED: FileEventType.CREATED,
+    FileEventKind.MODIFIED: FileEventType.MODIFIED,
+}
+
+
+@dataclass(slots=True)
+class PipelineStats:
+    recorded: int = 0
+    deleted: int = 0
+    moved: int = 0
+    excluded: int = 0  # dropped by a path/extension exclusion
+    paused: int = 0  # dropped while recording was paused
+    vanished: int = 0  # gone before it could be read
+    bursts: int = 0
+    errors: int = 0
+
+
+class FilePipeline:
+    def __init__(
+        self,
+        queue: WriteQueue,
+        privacy: PrivacyFilter,
+        folders: Sequence[WatchedFolder],
+        *,
+        pause: PauseControl | None = None,
+        history: ForegroundHistory | None = None,
+        identity: Callable[[str], FileIdentity | None] = get_identity,
+        metadata: Callable[[str], FileMetadata | None] = read_metadata,
+        zone: Callable[[str], ZoneInfo | None] = read_zone_identifier,
+        exif: Callable[[str], ExifInfo | None] = read_exif,
+    ) -> None:
+        self._queue = queue
+        self._privacy = privacy
+        self._folders = list(folders)
+        self._pause = pause
+        self._history = history
+        self._identity = identity
+        self._metadata = metadata
+        self._zone = zone
+        self._exif = exif
+        self.stats = PipelineStats()
+
+    def handle(self, obs: FileObservation) -> Future[object] | None:
+        """Process one released observation. Never raises."""
+        with correlation():
+            try:
+                return self._handle(obs)
+            except Exception:
+                self.stats.errors += 1
+                log.exception("file pipeline failed", extra={"path": Sensitive(obs.path)})
+                return None
+
+    def _handle(self, obs: FileObservation) -> Future[object] | None:
+        if obs.kind is FileEventKind.BURST:
+            self.stats.bursts += 1  # the rescan that follows records the result
+            return None
+        if self._pause is not None and self._pause.is_paused():
+            self.stats.paused += 1
+            return None
+        source = _SOURCES.get(obs.source, FileEventSource.WATCHER)
+
+        if obs.kind is FileEventKind.DELETED:
+            if not self._privacy.path_allowed(obs.path):
+                self.stats.excluded += 1
+                return None
+            self.stats.deleted += 1
+            path, ts = obs.path, obs.ts
+            return self._queue.submit(lambda s: repo.record_deleted(s, path, ts, source))
+
+        subject = obs.dest_path if obs.kind is FileEventKind.MOVED and obs.dest_path else obs.path
+        if not self._privacy.path_allowed(subject):
+            self.stats.excluded += 1
+            if obs.kind is FileEventKind.MOVED and self._privacy.path_allowed(obs.path):
+                # Moved *into* an excluded place: for Magnet it is gone.
+                old, ts = obs.path, obs.ts
+                return self._queue.submit(lambda s: repo.record_deleted(s, old, ts, source))
+            return None
+
+        facts = self._facts(obs, subject)
+        if facts is None:
+            self.stats.vanished += 1
+            return None
+
+        if obs.kind is FileEventKind.MOVED and obs.dest_path:
+            self.stats.moved += 1
+            old_path = obs.path
+
+            def move(s: Session) -> int:
+                return repo.record_moved(s, old_path, facts, source)
+
+            return self._queue.submit(move)
+
+        kind = _KINDS.get(obs.kind, FileEventType.CREATED)
+        self.stats.recorded += 1
+
+        def store(s: Session) -> int:
+            return repo.record_present(s, facts, kind, source)
+
+        return self._queue.submit(store)
+
+    def _facts(self, obs: FileObservation, path: str) -> repo.FileFacts | None:
+        meta = self._metadata(path)
+        if meta is None:
+            return None
+        ident = self._identity(path)
+        origins: list[repo.OriginData] = []
+        exif_at: int | None = None
+        if not meta.placeholder:
+            zone = self._zone(path)
+            if zone is not None:
+                origins.append(
+                    repo.OriginData(
+                        OriginSource.ZONE_IDENTIFIER,
+                        zone_id=zone.zone_id,
+                        host_url=zone.host_url,
+                        referrer_url=zone.referrer_url,
+                        download_started_at=obs.ts if obs.temp_path else None,
+                        raw=dict(zone.fields),
+                    )
+                )
+            if meta.type.category == "image":
+                info = self._exif(path)
+                exif_at = info.capture_ms if info is not None else None
+        if (
+            self._history is not None
+            and obs.source == "watcher"  # live arrivals only: rescans have no live context
+            and is_screenshot(path, self._folders)
+        ):
+            ctx = self._history.context_at(obs.ts)
+            if ctx is not None:
+                w = ctx.window
+                origins.append(
+                    repo.OriginData(
+                        OriginSource.SCREENSHOT,
+                        raw={
+                            "process_name": w.process_name,
+                            "exe_path": w.exe_path,
+                            "window_title": w.window_title,
+                            "window_since_ms": ctx.window_since_ms,
+                            "tool": ctx.tool,
+                        },
+                    )
+                )
+        return repo.FileFacts(
+            path=path,
+            ts=obs.ts,
+            size=meta.size,
+            file_type=meta.type.category,
+            fs_created_at=meta.created_ms,
+            fs_modified_at=meta.modified_ms,
+            exif_capture_at=exif_at,
+            volume_serial=ident.volume_serial_for_db if ident else None,
+            file_id_128=ident.file_id if ident else None,
+            arrived_while_not_running=obs.source == "startup",
+            baseline=obs.source == "baseline",
+            origins=tuple(origins),
+        )

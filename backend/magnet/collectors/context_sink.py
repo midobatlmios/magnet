@@ -14,6 +14,7 @@ Nothing un-filtered can reach the write queue (spec §10).
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from concurrent.futures import Future
 
 from sqlalchemy.orm import Session
@@ -33,13 +34,17 @@ class ContextSink:
         privacy: PrivacyFilter,
         pause: PauseControl | None = None,
         clock: Clock | None = None,
+        on_stored: Callable[[WindowObservation], object] | None = None,
     ) -> None:
+        """``on_stored`` sees exactly what is queued for storage (already filtered),
+        e.g. to feed the screenshot-context history (M1.19)."""
         if pause is not None and clock is None:
             raise ValueError("a clock is required with a PauseControl")
         self._queue = queue
         self._privacy = privacy
         self._pause = pause
         self._clock = clock
+        self._on_stored = on_stored
         self._lock = threading.Lock()
         self._was_paused = False
 
@@ -83,4 +88,7 @@ class ContextSink:
             session.flush()
             return row.id
 
-        return self._queue.submit(insert)
+        future = self._queue.submit(insert)
+        if self._on_stored is not None:
+            self._on_stored(safe)
+        return future
