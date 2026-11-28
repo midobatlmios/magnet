@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.12 done
-**Next up:** M1.13 — Metadata
+**Current position:** M0 signed off by the user · M1.1–M1.13 done
+**Next up:** M1.14 — Overflow detection + 15-min rescan
 
 ---
 
@@ -21,6 +21,21 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M1.13 Metadata
+- Built:
+  - `files/filetypes.py` (pure) — 14 categories (image, pdf, document, spreadsheet, presentation, archive, video, audio, code, design, executable, font, database, other); extension table; `sniff()` recognises ~25 signatures from ≤ 16 bytes (PNG, JPEG, GIF, WebP, TIFF, HEIF, PDF, ZIP family, OLE2, 7z, RAR, gzip, MP4/MOV, Matroska, MP3, WAV, OGG, FLAC, AVI, PE/EXE, SQLite, WOFF, PSD); `classify()` → category, extension, signature, `confirmed`, `mismatch`. ZIP/OLE containers confirm their families (docx/xlsx/pptx/… and doc/xls/ppt/msi). The bytes win over a known extension they contradict (a PDF named `.png` → pdf, mismatch); an unknown extension just takes the bytes' type.
+  - `files/metadata.py` — `read_metadata(path)`: size, created / modified (ms), type; reads **16 bytes only**, via a `CreateFileW` handle with full sharing incl. delete, closed at once; empty files and OneDrive online-only files are never read.
+- Bugs found on the user's real folders (census printing only counts, no names):
+  - **False "online-only" on 26 normal downloads**: attribute 0x40000 is both `RECALL_ON_OPEN` and `FILE_ATTRIBUTE_EA`; these files have extended attributes (likely Smart App Control). Dropped that bit; type confirmations in Downloads went from 41 to 63 of 67.
+  - **False "mismatch" on a `.winmd`** (a real PE file with an extension Magnet doesn't list) → mismatch is now reserved for known extensions.
+  - My own tooling wrote raw 0x90/NUL bytes into a test file instead of escape text; fixed and added a scan of all sources for control bytes (none left).
+- Live census: Downloads 67 files in ~14–190 ms, 63 confirmed by bytes, 0 mismatches, 0 online-only; Screenshots 78/79 confirmed; Desktop 7 files.
+- Files changed: backend/magnet/files/filetypes.py, metadata.py, backend/tests/unit/test_metadata.py, docs/*
+- Tests run: `scripts\check.py` — **378 passed** (51 new; then a type-annotation-only fix, after which mypy/ruff re-run clean). 28-type fixture set built from real formats (zipfile Office containers, sqlite3, gzip, real headers); 4 disguised files (PDF as `.png`, EXE as `.txt`, ZIP as `.pdf`, `.jpg.exe`); no extension; unknown extension (`.winmd`); empty file not read; placeholder not read; attribute cases incl. 0x40020 = not a placeholder; only 16 bytes read of a 1 MB file; timestamps; missing/directory; Unicode. **Windows:** another process deleted a 1 MB file while Magnet read its header in a loop — delete succeeded, 0 errors; a file locked with share mode 0 still gets metadata (type from extension). Coverage filetypes 93%, metadata 97%.
+- Gate status: n/a
+- Known limits: EXIF capture time is M1.18. Text-based formats (txt, md, csv, code, svg) can't be confirmed by bytes — extension only.
+- Next: M1.14 — overflow detection + 15-min rescan (also finds files that arrived during a pause, D14).
 
 ### 2026-11-28 — M1.12 File identity at first sight
 - Built: `files/identity.py` — `get_identity(path) -> FileIdentity | None` (never raises): opens with `FILE_READ_ATTRIBUTES` only, share read+write+delete, `FILE_FLAG_BACKUP_SEMANTICS`, closes immediately; `GetFileInformationByHandleEx(FileIdInfo)` → 64-bit volume serial + 128-bit file ID, fallback `GetFileInformationByHandle` → 32-bit serial + 64-bit index widened to 16 bytes; `method` recorded. `volume_serial_for_db` / `from_db` map the unsigned 64-bit serial into SQLite's signed INTEGER reversibly. Non-Windows `stat` fallback only so tests import anywhere.

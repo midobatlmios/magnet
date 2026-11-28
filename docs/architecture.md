@@ -82,7 +82,8 @@ Interfaces between modules are typed dataclasses / Protocols in each package's `
 | File identity | `GetFileInformationByHandleEx(FileIdInfo)`, fallback `GetFileInformationByHandle` | Full sharing, `FILE_FLAG_BACKUP_SEMANTICS`, close at once |
 | Zone.Identifier | open `path:Zone.Identifier` read-only | Never modify |
 | Recent items | parse `.lnk` in `%APPDATA%\Microsoft\Windows\Recent` | |
-| OneDrive placeholders | file attributes (`RECALL_ON_DATA_ACCESS`) | Never hash placeholders |
+| OneDrive placeholders | file attributes `RECALL_ON_DATA_ACCESS` (0x400000) or `OFFLINE` (0x1000) | Never read or hash placeholders. **Not** 0x40000: it doubles as `FILE_ATTRIBUTE_EA`, which 26 ordinary downloads on this PC carry (M1.13) |
+| File signature (type check) | `CreateFileW` GENERIC_READ + share read/write/delete, read 16 bytes, close | Python's `open()` does not share delete, so it is not used on Windows |
 
 ## 5. Schema changes vs spec §9
 

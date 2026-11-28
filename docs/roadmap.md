@@ -92,7 +92,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
 - [x] **M1.12 File identity at first sight** — `files/identity.py`, spec §5.4
   Volume serial + FileIdInfo (128-bit), fallback 64-bit; FILE_FLAG_BACKUP_SEMANTICS, full sharing, close immediately.
   Done when: test confirms ID stable across rename; another process can delete the file while identity is read.
-- [ ] **M1.13 Metadata** — `files/metadata.py`
+- [x] **M1.13 Metadata** — `files/metadata.py`
   Size, timestamps, type from extension + signature for common types.
   Done when: tests over a fixture set of file types.
 - [ ] **M1.14 Overflow detection + 15-min rescan** — `collectors/rescan.py`
