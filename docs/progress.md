@@ -4,9 +4,14 @@ One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
 **Current position:** M0 signed off by the user · M1.1–M1.19 done (M1.20b deferred to after the 7-day run)
-**Next up:** M1.20 — Edge/Chrome download history (opt-in, lower priority) or M1.21 — engine main loop
+**Next up:** M1.21 — engine main loop (M1.20 dropped: user uses only Firefox)
 
 ---
+
+### 2026-11-28 — M1.20 dropped
+- User stopped M1.20 at the start: **"I don't use Edge, I use only Firefox."** The Chrome/Edge history reader is removed from V1; the one uncommitted helper (a full-sharing file copy) was reverted, nothing else had been written. environment.md and roadmap.md corrected (Edge: installed, not used). Firefox history (M1.20b) stays deferred until the 7-day run.
+- Next: M1.21 — engine main loop.
+
 
 ## Entry template
 

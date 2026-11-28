@@ -12,7 +12,7 @@ This file breaks the spec's 7 milestones into small tasks, each about one work s
 - Tasks marked ⏸ depend on answers from the environment questions (task M0.1).
 - Paths below are relative to `backend/magnet/` unless they start with `backend/`, `docs/` or `/`.
 
-Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on user input
+Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped · ⏸ waiting on user input
 
 ---
 
@@ -113,9 +113,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
 - [x] **M1.19 Screenshot context**
   Record foreground window at the second a screenshot file appears.
   Done when: test with simulated window state + new file in Screenshots.
-- [ ] **M1.20 Browser download history (opt-in)** — `origin/browser_history.py`
-  Copy Chrome/Edge History to temp, read only downloads tables, only for watched-folder files; version check. (Edge is secondary here; lower priority.)
-  Done when: test against a fixture SQLite DB; off by default.
+- [—] ~~**M1.20 Chrome/Edge download history (opt-in)**~~ — **dropped (user, 2026-11-28): "I use only Firefox".** Not built. If Firefox history is ever needed, that is M1.20b below.
 - [ ] **M1.20b Firefox download history (opt-in)** — ⏸ **deferred (user, M1.16): decide after the M1 7-day run.** Build only if the share of new downloads without `HostUrl` is high. Census at M1.16: 41 downloads with a stream, 36 (88%) with `HostUrl`; the controlled Firefox test couldn't be completed (files not found in any watched folder).
   Copy `places.sqlite` to temp, read only download annotations, read-only; version check.
   Done when: test against a fixture places.sqlite; off by default.

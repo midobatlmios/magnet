@@ -52,10 +52,10 @@ Folders found there (scan depth 1):
 | Browser | Installed | Use |
 |---|---|---|
 | Firefox | Yes | **Main browser for downloads** (User) |
-| Edge | Yes | Secondary |
+| Edge | Yes (installed with Windows) | **Not used** — user, 2026-11-28: "I use only Firefox" |
 | Chrome | No | — |
 
-**Decision (User): check, then decide.** In M1.16 we test what Firefox actually writes to the Zone.Identifier stream. If HostUrl/ReferrerUrl are missing, an opt-in, read-only Firefox download-history reader (copy of `places.sqlite`) is added to V1 as a new roadmap task. The Edge history reader (M1.20) stays opt-in and lower priority.
+**Decision (User): check, then decide.** In M1.16 we test what Firefox actually writes to the Zone.Identifier stream. If HostUrl/ReferrerUrl are missing, an opt-in, read-only Firefox download-history reader (copy of `places.sqlite`) is added to V1 as a new roadmap task. ~~The Edge history reader (M1.20) stays opt-in and lower priority.~~ **Dropped: the user uses only Firefox** (M1.20 removed from V1). Outcome of M1.16: Firefox reader (M1.20b) deferred until the 7-day run measures how many downloads lack a URL.
 
 Default exclusions should also cover Firefox private windows ("Private Browsing" in the title), not only Edge InPrivate.
 
