@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0.1–M0.6, M0.9 done
-**Next up:** M0.7 — CLI entry point
+**Current position:** M0.1–M0.7, M0.9 done
+**Next up:** M0.8 — pytest + CI (last task before the M0 gate)
 
 ---
 
@@ -21,6 +21,14 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M0.7 CLI entry point
+- Built: `magnet/cli.py` (argparse, no new dependency): `--version`, global `--config FILE`, `db upgrade` (reports "empty -> 0001" or "already at revision"), `db current` (never creates the DB; says up to date / behind head). Exit codes 0 / 1 (MagnetError, one-line `error:` on stderr, no traceback) / 2 (usage). `magnet/__main__.py` for `python -m magnet`; `magnet` console script declared in pyproject.
+- Files changed: backend/magnet/cli.py, backend/magnet/__main__.py, backend/pyproject.toml, backend/tests/unit/test_cli.py, docs/*
+- Tests run: `pytest tests` → **48 passed** (8 new, incl. a real `python -m magnet db upgrade` subprocess run); cli.py 97% covered; ruff + mypy clean (36 files). Manual smoke run against a scratch data dir: `--version` → `magnet 0.0.1`, `db current` → "No database yet", `db upgrade` → "empty -> 0001", `db current` → "Revision 0001 (up to date)". Real `%LOCALAPPDATA%\Magnet` untouched.
+- Gate status: n/a
+- Known limits: **`magnet.exe` is blocked by Smart App Control** on this PC (confirmed) — use `python -m magnet`. The packaged build (M6.8) must address this.
+- Next: M0.8 — pytest config + CI workflow, then the M0 gate.
 
 ### 2026-11-28 — M0.6 Database base + first migration
 - Built:

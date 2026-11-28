@@ -17,6 +17,9 @@ dependencies = [
     "alembic>=1.13",            # M0.6 schema migrations (spec §9)
 ]
 
+[project.scripts]
+magnet = "magnet.cli:main"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=8.2",              # test runner (spec §12)
