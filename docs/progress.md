@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.16 done (M1.20b deferred to after the 7-day run)
-**Next up:** M1.17 — Recent items (.lnk)
+**Current position:** M0 signed off by the user · M1.1–M1.17 done (M1.20b deferred to after the 7-day run)
+**Next up:** M1.18 — EXIF
 
 ---
 
@@ -21,6 +21,19 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M1.17 Recent items (.lnk)
+- Built:
+  - `origin/shell_link.py` — pure-Python parser for the part of [MS-SHLLINK] Magnet needs: header + CLSID check, ItemIDList (kept raw), LinkInfo local base path (ANSI or Unicode) + common path suffix, network share + suffix, StringData working dir + relative path. Malformed input → None, never raises. `resolve_id_list()` → `SHGetPathFromIDListW` (typed ctypes) for shortcuts that hold only an ID list.
+  - `origin/recent_items.py` — `recent_folder()` (FOLDERID_Recent, %APPDATA% fallback), `read_recent(folder, since_ms)` (top-level `.lnk` only, read with the full-sharing reader, newest first, the shortcut's mtime ≈ when the file was last opened), `find_by_name()` (title name → candidate full paths; several = ambiguous, caller must not guess).
+- Decision (architecture open item): no new dependency — own parser + shell API.
+- Census of the user's Recent folder (counts only): 171 shortcuts, read in ~0.4 s; **120 resolve to a path, 101 inside watched folders**, 65 opened in the last 7 days, 89 targets still exist. The 51 that don't resolve were investigated: **50 are web-page shortcuts (shell "Internet" namespace) and 1 is Windows 11's virtual Home view — none are files**, so every file entry resolves.
+- Mistake caught: my inline helper script again wrote raw NUL bytes into source (`b"\x00\x00"`); fixed at byte level, re-scanned all sources (clean). From now on code with byte escapes is written with the file tools, not inline scripts.
+- Files changed: backend/magnet/origin/shell_link.py, recent_items.py, backend/tests/unit/test_recent_items.py, docs/*
+- Tests run: `scripts\check.py` — **447 passed** (21 new; then a one-word lint fix, ruff/format clean, the file's 21 tests re-run). Synthetic `.lnk` built byte-by-byte: local ANSI, Unicode preferred, base + suffix, network share, working dir + relative path, 5 malformed inputs, targetless link. Recent reading: newest first, `since` filter, broken/non-`.lnk`/subfolder ignored, missing folder, ambiguity flagged, `%APPDATA%` fallback. **Real Windows:** shortcuts created by `WScript.Shell` for 3 names (spaces, accents, en dash, parentheses) resolve exactly; a real ItemIDList from `ILCreateFromPathW` resolves back to its path; an Internet-namespace ID list → None; real Recent folder found. Coverage shell_link 93%, recent_items 88%.
+- Gate status: n/a
+- Known limits: per-app jump lists (`AutomaticDestinations`) are V2. Recent items contain everything the user opened — exclusions must be applied by the consumer (attribution, M3) before anything is stored.
+- Next: M1.18 — EXIF capture time and device.
 
 ### 2026-11-28 — M1.16 Zone.Identifier reader
 - Built: `origin/zone_identifier.py` — `read_zone_identifier(path) -> ZoneInfo | None` (never raises): opens `path:Zone.Identifier` read-only with full sharing (read/write/delete), reads ≤ 64 KB, closes; `parse()` (case-insensitive INI, keeps every field, tolerant of junk), `decode()` (UTF-8, UTF-8 BOM, UTF-16 BOM, cp1252 fallback). `ZoneInfo`: zone_id + name, host_url, referrer_url, has_url, fields. Never writes or strips the stream.

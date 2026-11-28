@@ -106,7 +106,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
   Read-only; ZoneId, HostUrl, ReferrerUrl.
   **Also: download a file with Firefox (main browser) and record exactly what it writes.** If no URLs → add task M1.20b.
   Done when: tests on files with and without the stream; stream never modified; Firefox finding recorded in progress.md.
-- [ ] **M1.17 Recent items (.lnk)** — `origin/recent_items.py`
+- [x] **M1.17 Recent items (.lnk)** — `origin/recent_items.py`
   Done when: test resolves a fixture .lnk to its full path.
 - [ ] **M1.18 EXIF** — `origin/exif.py`
   Done when: test extracts capture time and device from fixture images.

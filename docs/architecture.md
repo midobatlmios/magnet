@@ -144,6 +144,6 @@ Everything else as spec §9.
 
 ## 8. Not decided yet (will be settled in the named task)
 
-- `.lnk` parsing: small library vs Shell API through pywin32 → M1.17.
+- ~~`.lnk` parsing~~ → settled in M1.17: own pure-Python [MS-SHLLINK] subset parser (no dependency) + `SHGetPathFromIDListW` via ctypes for shortcuts that hold only an ItemIDList.
 - Exact JetBrains title formats → M3.6.
 - Firefox history reader in or out → after M1.16.
