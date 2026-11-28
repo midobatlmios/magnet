@@ -8,6 +8,9 @@ from pathlib import Path
 import pytest
 
 from magnet.cli import main, package_version
+from magnet.database.migrate import head_revision
+
+HEAD = head_revision()
 
 
 def run(*argv: str) -> tuple[int, str, str]:
@@ -40,12 +43,12 @@ def test_db_upgrade_creates_and_reports(isolated_env: Path) -> None:
     db = isolated_env / "Magnet" / "magnet.db"
     code, out, _ = run("db", "upgrade")
     assert code == 0
-    assert "empty -> 0001" in out
+    assert f"empty -> {HEAD}" in out
     assert db.is_file()
 
     code, out, _ = run("db", "upgrade")
     assert code == 0
-    assert "already at revision 0001" in out
+    assert f"already at revision {HEAD}" in out
 
 
 def test_db_current(isolated_env: Path) -> None:
@@ -56,7 +59,7 @@ def test_db_current(isolated_env: Path) -> None:
 
     run("db", "upgrade")
     code, out, _ = run("db", "current")
-    assert "Revision 0001 (up to date)" in out
+    assert f"Revision {HEAD} (up to date)" in out
 
 
 def test_config_option(tmp_path: Path) -> None:
@@ -89,5 +92,5 @@ def test_python_dash_m_entry_point(isolated_env: Path) -> None:
         timeout=60,
     )
     assert result.returncode == 0, result.stderr
-    assert "0001" in result.stdout
+    assert HEAD in result.stdout
     assert (isolated_env / "Magnet" / "magnet.db").is_file()

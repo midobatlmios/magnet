@@ -51,7 +51,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
 ## M1 — Observation and recording (spec §5.2–5.5, §10)
 
 ### Schema
-- [ ] **M1.1 Observation tables migration** — spec §9
+- [x] **M1.1 Observation tables migration** — spec §9
   `context_log` (no project_id — D4), `files` (+ `in_project_path` — D1a), `file_events`, `file_origins`, `excluded_patterns` (+ default rows from §10). Indexes from §9.
   Done when: migration up/down tested; default exclusions present after upgrade.
 - [ ] **M1.2 Write queue** — `database/write_queue.py`, spec §9 "one writer"

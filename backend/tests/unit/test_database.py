@@ -65,20 +65,20 @@ def test_foreign_keys_enforced(engine: Engine) -> None:
 
 def test_upgrade_creates_tables(db_path: Path) -> None:
     assert migrate.current_revision(db_path) is None
-    assert migrate.upgrade(db_path) == migrate.head_revision() == "0001"
+    assert migrate.upgrade(db_path) == migrate.head_revision()
     assert {"settings", "engine_state", "alembic_version"} <= tables(db_path)
 
 
 def test_upgrade_is_idempotent(db_path: Path) -> None:
     migrate.upgrade(db_path)
-    assert migrate.upgrade(db_path) == "0001"
+    assert migrate.upgrade(db_path) == migrate.head_revision()
 
 
 def test_downgrade_and_upgrade_round_trip(db_path: Path) -> None:
     migrate.upgrade(db_path)
     assert migrate.downgrade(db_path, "base") is None
     assert tables(db_path) <= {"alembic_version"}
-    assert migrate.upgrade(db_path) == "0001"
+    assert migrate.upgrade(db_path) == migrate.head_revision()
     assert {"settings", "engine_state"} <= tables(db_path)
 
 
@@ -116,7 +116,7 @@ def test_default_location_from_settings(isolated_env: Path) -> None:
 
 def test_unicode_path(tmp_path: Path) -> None:
     db = tmp_path / "Technique Résistances" / "magnet.db"
-    assert migrate.upgrade(db) == "0001"
+    assert migrate.upgrade(db) == migrate.head_revision()
 
 
 def test_unusable_path_raises_database_error(tmp_path: Path) -> None:
