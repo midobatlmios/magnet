@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.17 done (M1.20b deferred to after the 7-day run)
-**Next up:** M1.18 — EXIF
+**Current position:** M0 signed off by the user · M1.1–M1.18 done (M1.20b deferred to after the 7-day run)
+**Next up:** M1.19 — Screenshot context
 
 ---
 
@@ -21,6 +21,15 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M1.18 EXIF
+- Built: `origin/exif.py` — bounded parser, no dependency: reads ≤ 256 KB via the full-sharing reader; finds the TIFF/EXIF block in JPEG (APP1, stops at start-of-scan), TIFF, PNG (`eXIf`, before IDAT) and WebP (`EXIF` chunk); reads IFD0 (Make, Model, Software, DateTime, Exif pointer) and the Exif IFD (DateTimeOriginal → Digitized → IFD0 DateTime; OffsetTimeOriginal/OffsetTime). `ExifInfo`: capture_ms (UTC), capture_local, tz_known, make, model, software, `device`, `looks_like_camera_photo`. Exact UTC when an offset tag exists, else the machine's zone (tz_known False). Rejects unset camera clocks (0000 / 1970 / 1980). Guards: bounds-checked pointers, ≤ 512 entries per IFD, strings ≤ 256 chars, only the Exif sub-IFD followed (no chains to loop on); never raises.
+- Files changed: backend/magnet/origin/exif.py, backend/tests/unit/test_exif.py, docs/*
+- Tests run: `scripts\check.py` all ok — **474 passed** (27 new). Fixture images built byte-by-byte: phone photo in JPEG/PNG/WebP/TIFF × little/big-endian (8 cases, exact UTC from +01:00); device naming; no offset → local zone; −05:30; IFD0 DateTime fallback; Photoshop export (software, no device → not a camera photo); 4 broken/unset clocks; 7 no-EXIF/corrupt inputs; out-of-range pointer skipped without losing other tags; over-long strings capped; reading a 2 MB file from disk. Coverage 87%.
+- **Independent verification on real images:** for all 16 images in Downloads, Windows' own .NET `System.Drawing` and Magnet's parser read the same DateTimeOriginal and Model — **16/16 agree, 0 disagreements** (counts only printed). Census: Pictures 80 images (screenshots, no EXIF, as expected); Downloads 16 images, 6 with EXIF, 4 camera photos, 1 with an exact time zone.
+- Gate status: n/a
+- Known limits: HEIC/AVIF EXIF (inside ISO-BMFF item boxes) not parsed in V1 — iPhone HEIC photos would get no capture time. EXIF in the first 256 KB only (always true for JPEG APP1; very large preceding chunks in PNG/WebP would be missed).
+- Next: M1.19 — screenshot context.
 
 ### 2026-11-28 — M1.17 Recent items (.lnk)
 - Built:

@@ -108,7 +108,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
   Done when: tests on files with and without the stream; stream never modified; Firefox finding recorded in progress.md.
 - [x] **M1.17 Recent items (.lnk)** — `origin/recent_items.py`
   Done when: test resolves a fixture .lnk to its full path.
-- [ ] **M1.18 EXIF** — `origin/exif.py`
+- [x] **M1.18 EXIF** — `origin/exif.py`
   Done when: test extracts capture time and device from fixture images.
 - [ ] **M1.19 Screenshot context**
   Record foreground window at the second a screenshot file appears.
