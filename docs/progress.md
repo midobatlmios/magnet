@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.11 done
-**Next up:** M1.12 — File identity at first sight
+**Current position:** M0 signed off by the user · M1.1–M1.12 done
+**Next up:** M1.13 — Metadata
 
 ---
 
@@ -21,6 +21,15 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M1.12 File identity at first sight
+- Built: `files/identity.py` — `get_identity(path) -> FileIdentity | None` (never raises): opens with `FILE_READ_ATTRIBUTES` only, share read+write+delete, `FILE_FLAG_BACKUP_SEMANTICS`, closes immediately; `GetFileInformationByHandleEx(FileIdInfo)` → 64-bit volume serial + 128-bit file ID, fallback `GetFileInformationByHandle` → 32-bit serial + 64-bit index widened to 16 bytes; `method` recorded. `volume_serial_for_db` / `from_db` map the unsigned 64-bit serial into SQLite's signed INTEGER reversibly. Non-Windows `stat` fallback only so tests import anywhere.
+- Files changed: backend/magnet/files/identity.py, backend/tests/unit/test_identity.py, docs/*
+- Tests run: `scripts\check.py` all ok — **327 passed** (18 new). Any OS: serial round-trip at 0, 2^63−1, 2^63, 2^64−1; out-of-range rejected; a serial ≥ 2^63 stored and matched in SQLite. **Real Windows:** 16-byte ID, method `file_id_info`; **cross-checked against Python's own `os.stat().st_ino`**; same identity across rename, move into an accented subfolder and an edit; different files with same content differ; hard link = same identity; copy and replace-save get new identities (why reconciliation M6.1 matters); missing file → None; directories work; fallback method agrees with FileIdInfo; **another process renamed and deleted the file while Magnet's handle was open**; 200 deletes by another process while identities were read in a loop → 0 errors. identity.py coverage 96%.
+- Live check on the spec document: method `file_id_info`, identity read; **SHA-256 and modified time identical before and after** (path with an em dash worked).
+- Gate status: n/a
+- Known limits: replace-saves (Word) give the same path a new identity — handled by path continuity now and by reconciliation in M6.1. Identity is not yet called by the pipeline (M1.21).
+- Next: M1.13 — metadata (size, timestamps, type by extension + signature).
 
 ### 2026-11-28 — M1.11 Stability check + dedup
 - Built: `files/stability.py` — `StabilityGate` (after the download tracker):

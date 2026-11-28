@@ -89,7 +89,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
   3 checks 1 s apart, never opens exclusively; merge events within 2 s.
   Must consult `DownloadTracker.is_pending()` before accepting a file (Firefox placeholder, M1.10). Must treat **delete + create of the same path within seconds** as one replace-save (Word / editors saving via `~WRL*.tmp`, M1.10), not as a deleted file plus a new one.
   Done when: tests with a slowly written file and a burst of events; Firefox placeholder held until completion; replace-save is one event.
-- [ ] **M1.12 File identity at first sight** — `files/identity.py`, spec §5.4
+- [x] **M1.12 File identity at first sight** — `files/identity.py`, spec §5.4
   Volume serial + FileIdInfo (128-bit), fallback 64-bit; FILE_FLAG_BACKUP_SEMANTICS, full sharing, close immediately.
   Done when: test confirms ID stable across rename; another process can delete the file while identity is read.
 - [ ] **M1.13 Metadata** — `files/metadata.py`
