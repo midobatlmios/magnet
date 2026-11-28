@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-
 import pytest
 
 from magnet.collectors.window_collector import (
@@ -15,46 +13,9 @@ from magnet.collectors.window_collector import (
 )
 from magnet.core.clock import FakeClock
 from magnet.core.observations import ContextEvent, WindowObservation
+from tests.fakes import CODE, FIREFOX, SECURE, FakeWindow, FakeWindowApi
 
 OBJID_TITLEBAR = -2  # a non-window object id
-
-
-@dataclass
-class FakeWindow:
-    pid: int | None
-    title: str | None
-    exe: str | None = None
-
-
-@dataclass
-class FakeWindowApi:
-    windows: dict[int, FakeWindow] = field(default_factory=dict)
-    foreground: int = 0
-    fail_pid: bool = False
-
-    def foreground_window(self) -> int:
-        return self.foreground
-
-    def window_title(self, hwnd: int) -> str | None:
-        w = self.windows.get(hwnd)
-        return w.title if w else None
-
-    def window_pid(self, hwnd: int) -> int | None:
-        if self.fail_pid:
-            raise OSError("boom")
-        w = self.windows.get(hwnd)
-        return w.pid if w else None
-
-    def process_image(self, pid: int) -> str | None:
-        for w in self.windows.values():
-            if w.pid == pid:
-                return w.exe  # None = access denied
-        return None
-
-
-CODE = 0x100
-FIREFOX = 0x200
-SECURE = 0x300
 
 
 @pytest.fixture

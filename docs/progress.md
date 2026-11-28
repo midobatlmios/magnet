@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.5 done
-**Next up:** M1.6 — 5-second safety poll
+**Current position:** M0 signed off by the user · M1.1–M1.6 done
+**Next up:** M1.7 — Idle detection
 
 ---
 
@@ -21,6 +21,20 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M1.6 5-second safety poll
+- Built:
+  - `WindowCollector.poll()` — reads the foreground window and, only if the window or its title differs from the last recorded one, emits a `poll` observation; otherwise stores nothing. Health counters `polls`, `poll_catches`, `stale_skipped`.
+  - Collector made race-safe: every entry point (hook foreground, hook name change, poll) decides and emits under one lock; identical consecutive observations are never emitted (a late hook event after the poll caught the switch is dropped).
+  - **Bug found by the race test and fixed:** the poll read the foreground window *outside* the lock, so under contention it could record a window that was no longer in front, out of order (failed ~1 in 5 suite runs). Now read inside the lock, and a late foreground hook event for a window that is no longer in front is skipped as stale.
+  - `collectors/periodic.py` — `PeriodicThread`: runs a task every N s, logs and counts errors and keeps going, `stop()` wakes it immediately. Reused later for idle, rescan and the engine tick.
+  - Setting `window_poll_interval_s` (default 5, 1–60).
+  - Shared test doubles moved to `tests/fakes.py`.
+- Files changed: backend/magnet/collectors/window_collector.py, periodic.py, backend/magnet/core/config.py, backend/tests/fakes.py, backend/tests/unit/test_window_poll.py, test_window_collector.py, docs/*
+- Tests run: `scripts\check.py` all ok, twice — **187 passed** (16 new): missed switch and missed title caught by poll; 100 unchanged polls store nothing; first poll records the starting window; late hook after poll not duplicated; stale hook skipped; API errors survived; **hook + poll threads racing over 400 switches never store a duplicate — 0 failures in 50 repeated runs after the fix**; periodic thread runs, survives errors, stops promptly; setting validated. Coverage window_collector 91%, periodic 98%.
+- Gate status: n/a
+- Known limits: the periodic-thread tests use short real sleeps (generous thresholds); watch for flakiness on slow CI machines.
+- Next: M1.7 — idle detection.
 
 ### 2026-11-28 — M1.5 Window collector: WinEvent hooks
 - Built:

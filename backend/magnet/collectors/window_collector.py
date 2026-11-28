@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import PureWindowsPath
 from typing import Protocol
 
@@ -66,6 +66,9 @@ class CollectorHealth:
     events: int = 0  # raw events received
     emitted: int = 0  # observations handed on
     errors: int = 0
+    polls: int = 0  # safety-net polls run
+    poll_catches: int = 0  # polls that found something the hooks missed
+    stale_skipped: int = 0  # late foreground events for windows no longer in front
     last_event_ms: int | None = None
     last_error: str | None = None
 
@@ -112,42 +115,93 @@ class WindowCollector:
         elif event == EVENT_OBJECT_NAMECHANGE:
             self.on_name_change(hwnd, id_object, id_child)
 
+    # All three entry points decide and emit while holding the lock, so the hook
+    # thread and the poll thread can never both record the same change, and
+    # observations leave in the order the decisions were made.
+
     def on_foreground(self, hwnd: int) -> None:
         if not hwnd:
             return
-        info = self.describe(hwnd)
         with self._lock:
+            now_front = self._foreground()
+            if now_front and now_front != hwnd:
+                # Stale: out-of-context events arrive late, and the user has already
+                # moved on. Recording it now would put an old window after a newer one.
+                self.health.stale_skipped += 1
+                return
+            info = self.describe(hwnd)
+            if self._same_as_current(info):
+                return  # e.g. the poll already caught this switch
             self._current = info
-        self._send(ContextEvent.FOREGROUND, info)
+            self._send(ContextEvent.FOREGROUND, info)
 
     def on_name_change(self, hwnd: int, id_object: int, id_child: int) -> None:
         if id_object != OBJID_WINDOW or id_child != CHILDID_SELF:
             return  # a control inside some window, not the window's own title
         with self._lock:
             current = self._current
-        if current is None or hwnd != current.hwnd:
-            return  # not the foreground window
-        try:
-            title = self._api.window_title(hwnd)
-        except Exception as exc:
-            self._note_error(f"title lookup failed: {type(exc).__name__}")
-            return
-        if title == current.title:
-            return  # same text re-set; nothing changed
-        info = WindowInfo(
-            hwnd=current.hwnd,
-            pid=current.pid,
-            exe_path=current.exe_path,
-            process_name=current.process_name,
-            title=title,
-        )
-        with self._lock:
-            if self._current is not current:
-                return  # foreground moved on while we looked
+            if current is None or hwnd != current.hwnd:
+                return  # not the foreground window
+            ok, title = self._title(hwnd)
+            if not ok or title == current.title:
+                return  # lookup failed, or same text re-set
+            info = replace(current, title=title)
             self._current = info
-        self._send(ContextEvent.TITLE_CHANGE, info)
+            self._send(ContextEvent.TITLE_CHANGE, info)
+
+    def poll(self) -> bool:
+        """Safety net (spec §5.2): catch a switch or title change the hooks missed.
+
+        Emits a ``poll`` observation only when the foreground window or its title
+        differs from what was last recorded; otherwise stores nothing. Returns
+        True if it caught something.
+        """
+        self.health.polls += 1
+        with self._lock:
+            # Read the foreground *inside* the lock: read outside, a hook could record
+            # newer switches in between and this poll would then store a stale window.
+            hwnd = self._foreground()
+            if not hwnd:
+                return False  # none (e.g. desktop switching, lock screen) or lookup failed
+            current = self._current
+            if current is not None and current.hwnd == hwnd:
+                ok, title = self._title(hwnd)
+                if not ok or title == current.title:
+                    return False
+                info = replace(current, title=title)
+            else:
+                info = self.describe(hwnd)
+            self._current = info
+            self.health.poll_catches += 1
+            self._send(ContextEvent.POLL, info)
+            return True
 
     # ------------------------------------------------------------ internals
+
+    def _same_as_current(self, info: WindowInfo) -> bool:
+        cur = self._current
+        return (
+            cur is not None
+            and cur.hwnd == info.hwnd
+            and cur.pid == info.pid
+            and cur.title == info.title
+        )
+
+    def _foreground(self) -> int:
+        """Current foreground window, or 0 if none or the lookup failed."""
+        try:
+            return self._api.foreground_window()
+        except Exception as exc:
+            self._note_error(f"foreground lookup failed: {type(exc).__name__}")
+            return 0
+
+    def _title(self, hwnd: int) -> tuple[bool, str | None]:
+        """(ok, title); ok is False if the lookup raised."""
+        try:
+            return True, self._api.window_title(hwnd)
+        except Exception as exc:
+            self._note_error(f"title lookup failed: {type(exc).__name__}")
+            return False, None
 
     def _send(self, event: ContextEvent, info: WindowInfo) -> None:
         obs = WindowObservation(

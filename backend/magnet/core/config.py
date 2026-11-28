@@ -61,6 +61,8 @@ class Settings(BaseSettings):
     web_port: int = Field(default=8765, ge=1024, le=65535)
     # Spec §10: raw window titles cleared after this many days.
     title_retention_days: int = Field(default=30, ge=1, le=3650)
+    # Spec §5.2: safety-net poll behind the window hooks.
+    window_poll_interval_s: float = Field(default=5.0, ge=1.0, le=60.0)
 
     @property
     def db_path(self) -> Path:

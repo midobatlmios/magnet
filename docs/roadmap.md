@@ -69,7 +69,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
 - [x] **M1.5 Window collector: WinEvent hooks** — `collectors/window_collector.py`, spec §5.2
   Dedicated thread + message loop; EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_NAMECHANGE; process info via PROCESS_QUERY_LIMITED_INFORMATION; "unknown process" on access denied.
   Done when: unit tests with a simulated event source; one `windows`-marked test on real hooks.
-- [ ] **M1.6 5-second safety poll** — same module
+- [x] **M1.6 5-second safety poll** — same module
   Done when: test shows a missed hook event is caught by the poll without duplicates.
 - [ ] **M1.7 Idle detection** — `collectors/idle.py`
   GetLastInputInfo, 5 min default; lock/sleep ends session.
