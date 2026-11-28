@@ -53,3 +53,25 @@ class WindowObservation:
             window_title=None,
             excluded=True,
         )
+
+
+class FileEventKind(StrEnum):
+    """What the file watcher saw (spec §5.3)."""
+
+    CREATED = "created"
+    MODIFIED = "modified"
+    DELETED = "deleted"
+    MOVED = "moved"  # rename or move within watched folders
+    BURST = "burst"  # many events in one subtree, collapsed (architecture D1b)
+
+
+@dataclass(frozen=True, slots=True)
+class FileObservation:
+    """One filesystem event, stamped the moment it was received (its arrival time)."""
+
+    ts: int  # UTC milliseconds
+    kind: FileEventKind
+    path: str  # for MOVED: the old path; for BURST: the subtree folder
+    root: str  # the watched folder this came from
+    dest_path: str | None = None  # MOVED only
+    count: int = 1  # BURST only: events collapsed into this one

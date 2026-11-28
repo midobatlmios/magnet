@@ -79,7 +79,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
 - [x] **M1.8 Known folders** — `collectors/known_folders.py`
   SHGetKnownFolderPath for Desktop, Downloads, Pictures, Screenshots; extra folders from settings. (Not OneDrive-redirected today.)
   Done when: test resolves all four; OneDrive redirection covered with a simulated path; Unicode paths (é) handled.
-- [ ] **M1.9 Watcher events → observations** — `collectors/file_watcher.py`
+- [x] **M1.9 Watcher events → observations** — `collectors/file_watcher.py`
   watchdog, **recursive** with skip list (D1); create/modify/rename/move/delete; arrival time recorded immediately; burst batching > 50 events / 2 s in one subtree (D1b).
   Done when: temp-folder tests for each event type, skip-list dirs ignored, a 500-file burst collapses into one activity observation + rescan.
 - [ ] **M1.10 Pending downloads** — `.crdownload/.part/.tmp/.partial/.download`

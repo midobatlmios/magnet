@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.8 done
-**Next up:** M1.9 — Watcher events → observations
+**Current position:** M0 signed off by the user · M1.1–M1.9 done
+**Next up:** M1.10 — Pending downloads
 
 ---
 
@@ -21,6 +21,18 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M1.9 Watcher events → observations
+- Built:
+  - New dependency **watchdog 7.1.1** (spec §12; ReadDirectoryChangesW on Windows), with reason in pyproject.
+  - `core/observations.py` — `FileEventKind` (created, modified, deleted, moved, burst) and frozen `FileObservation` (arrival `ts`, kind, path, root, dest_path, count).
+  - `collectors/file_watcher.py` — `FileEventProcessor` (pure, clock-driven): arrival time taken the instant an event is received; skips directory events, skip-list folders at any depth (case-insensitive; D1 list), `desktop.ini` / `Thumbs.db`, the root itself and paths outside roots; moves out of watched folders → `deleted`, moves in → `created`, moves into a skipped folder → `deleted`. **Burst batching (D1b):** events held 2 s per subtree (first folder under the root); > 50 in a window → held and further events dropped, and when quiet for a window **one** `burst` observation (true count, first event's time) + one rescan request. `flush_all()` on stop releases held events with original times. `FileWatcher`: watchdog `Observer` recursive over watch roots + 0.5 s flush thread; handler never lets an exception kill the observer thread.
+- Design fix during the task: the first version emitted the burst observation at detection, reporting 51 instead of 500 events; it now emits at the end of the burst with the full count.
+- Files changed: backend/pyproject.toml, backend/magnet/core/observations.py, backend/magnet/collectors/file_watcher.py, backend/tests/unit/test_file_watcher.py, backend/tests/integration/test_file_watcher_disk.py, docs/*
+- Tests run: `scripts\check.py` all ok — **255 passed** (36 new). Simulated (fake clock, 30): each event type held then emitted with arrival time; rename; move between roots / out / in / into node_modules; order across subtrees; 11 skipped-path cases; directory events; look-alike names kept; Unicode; **500-file burst → exactly one `burst` (count 500, first event's time) and one rescan after it goes quiet**; burst in one subtree doesn't hide others; 50 = not a burst, 51 = burst; steady 10 events/s stream not a burst; root-level burst; `flush_all`; emit/rescan errors counted. **Real disk (6):** create → modify → rename → delete with arrival time ≤ 50 ms early bound; nested Unicode folder; move into a subfolder; node_modules / .git ignored; **real 500-file burst → one `burst` (≥ 500 events), no individual events leaked, one rescan**; stop releases held events. Disk tests stable: 0 failures in 5 repeated runs. file_watcher.py coverage 97%.
+- Gate status: n/a
+- Known limits: directory renames arrive as one directory event, which is skipped — files inside a renamed folder are followed by identity reconciliation (M6.1) / rescan (M1.14). Temp download names, stability and dedup are the next tasks (M1.10, M1.11). Not wired to storage yet (M1.21).
+- Next: M1.10 — pending downloads (`.crdownload`, `.part`, …).
 
 ### 2026-11-28 — M1.8 Known folders
 - Built:

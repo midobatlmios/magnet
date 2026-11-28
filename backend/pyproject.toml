@@ -15,6 +15,7 @@ dependencies = [
     "pydantic-settings>=2.4",   # M0.5 config from settings file + env vars (spec §12)
     "sqlalchemy>=2.0.30",       # M0.6 database access (spec §12)
     "alembic>=1.13",            # M0.6 schema migrations (spec §9)
+    "watchdog>=4.0",            # M1.9 file events via ReadDirectoryChangesW (spec §12)
 ]
 
 [project.scripts]
