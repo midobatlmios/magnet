@@ -27,7 +27,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
 - [x] **M0.3 Repo skeleton** — spec §18
   `git init`, `.gitignore` (incl. `backend/evaluation/recordings/`), folder tree with empty `__init__.py` files, `README.md`.
   Done when: tree matches spec §18; `git status` clean after first commit.
-- [ ] **M0.4 Python project** — spec §12
+- [x] **M0.4 Python project** — spec §12
   Install Python 3.12 alongside the existing 3.15 (see environment.md). `backend/pyproject.toml` (Python 3.12, deps from §12), virtualenv, ruff + mypy config (`--strict` on `attribution/`, `database/`).
   Done when: `pip install -e backend[dev]` works; `ruff check` and `mypy` run clean on the empty package.
 - [ ] **M0.5 Core: config, logging, clock, errors** — spec §12, §17

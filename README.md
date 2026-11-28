@@ -35,4 +35,22 @@ backend/
 docs/
 ```
 
-Setup instructions arrive with M0.4.
+## Setup (development)
+
+Requires Python 3.12 (`py install 3.12` with the Python install manager).
+
+```powershell
+cd backend
+py -V:3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+```
+
+Checks — always run tools as `python -m …`. Windows Smart App Control on the
+dev machine blocks the unsigned `.exe` launchers that pip puts in `.venv\Scripts`.
+
+```powershell
+.\.venv\Scripts\python.exe -m ruff check .
+.\.venv\Scripts\python.exe -m ruff format --check .
+.\.venv\Scripts\python.exe -m mypy
+.\.venv\Scripts\python.exe -c "import sys; from importlinter.cli import lint_imports_command; sys.exit(lint_imports_command())"
+```
