@@ -85,7 +85,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
 - [x] **M1.10 Pending downloads** — `.crdownload/.part/.tmp/.partial/.download`
   Rename to final name continues the same file; temp files never become records.
   Done when: tests for completed rename and abandoned `.part`.
-- [ ] **M1.11 Stability check + dedup** — `files/stability.py`
+- [x] **M1.11 Stability check + dedup** — `files/stability.py`
   3 checks 1 s apart, never opens exclusively; merge events within 2 s.
   Must consult `DownloadTracker.is_pending()` before accepting a file (Firefox placeholder, M1.10). Must treat **delete + create of the same path within seconds** as one replace-save (Word / editors saving via `~WRL*.tmp`, M1.10), not as a deleted file plus a new one.
   Done when: tests with a slowly written file and a burst of events; Firefox placeholder held until completion; replace-save is one event.

@@ -75,6 +75,10 @@ class Settings(BaseSettings):
     # Spec §5.3: known folders watched by default, plus any extra folders.
     watched_known_folders: list[KnownFolder] = Field(default_factory=_default_known_folders)
     extra_watched_folders: list[Path] = Field(default_factory=list)
+    # Spec §5.3: a file is stable after N unchanged looks this far apart.
+    stability_checks: int = Field(default=3, ge=1, le=20)
+    stability_interval_s: float = Field(default=1.0, ge=0.2, le=30.0)
+    dedup_window_s: float = Field(default=2.0, ge=0.5, le=30.0)
 
     @property
     def db_path(self) -> Path:

@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.10 done
-**Next up:** M1.11 — Stability check + dedup
+**Current position:** M0 signed off by the user · M1.1–M1.11 done
+**Next up:** M1.12 — File identity at first sight
 
 ---
 
@@ -21,6 +21,22 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M1.11 Stability check + dedup
+- Built: `files/stability.py` — `StabilityGate` (after the download tracker):
+  - **Stable** = size + mtime identical over 3 consecutive looks 1 s apart (released ~2 s after the last write); looks use `stat` only — never opens for writing, never locks. Looks rate-limited to the interval however often `tick()` runs.
+  - **Merge**: events for a waiting path collapse into one, keeping the first arrival time and any `temp_path`; a change restarts the count.
+  - **Duplicates (by content, not just time)**: a `modified` waits like anything else; at release, if size + mtime equal what was last released for that path, it is an echo and dropped. Repeated rename notifications within 2 s dropped.
+  - **Replace-save**: deletes held 5 s; delete + re-create of a file that existed → one `modified` (Word/editor saves); a file created and deleted before it was ever stable → nothing (Office `~$` lock files).
+  - **Downloads**: waits without looking while `is_pending()` (Firefox placeholder).
+  - **Never stuck / never leaking**: still changing after 5 min → released anyway (`forced`); gone with no delete event after 5 min → dropped (`vanished`). Rename of a waiting file follows it.
+  - Settings `stability_checks` (3), `stability_interval_s` (1.0), `dedup_window_s` (2.0).
+- Bugs found and fixed during the task: (1) first draft's delete handling was muddled (an always-False helper) → rewritten as three explicit cases; (2) a missing file with no delete event would wait forever → dropped after max wait; (3) **found on a real disk**: the replace-save was recognised but then dropped as a "duplicate" because it came 1.99 s after the first release — a time-only rule can't tell an echo from a quick real edit, so duplicates are now decided by comparing file state.
+- Files changed: backend/magnet/files/stability.py, backend/magnet/core/config.py, backend/tests/unit/test_stability.py, backend/tests/windows/test_stability_real.py, docs/*
+- Tests run: `scripts\check.py` all ok — **309 passed** (28 new). Simulated (25) incl. growing file, fast ticks, merge, restart, max wait, stat errors, echo vs quick real edit, replace-save (known file and file from before Magnet started), delete hold, Office lock file, re-create, ghost file, Firefox placeholder held 30 s then released complete, rename while waiting, duplicate rename, burst, flush. **Real Windows (3): a writer holding the file with share mode 0 (no sharing at all) for 3 s — zero write errors, zero stat errors, released only after it closed**; full chain watcher → tracker → gate on a Firefox-style download → exactly one complete `manual.pdf`; Word-style replace-save → `created` then one `modified`, no `.tmp` surfaced. Real-disk suites 0 failures in 5 repeated runs. stability.py coverage 98%.
+- Gate status: n/a
+- Known limits: a file replaced with byte-identical size and mtime would count as an echo (practically impossible: a new file gets a new mtime). Full suite now ~87 s; a `slow` marker / `--fast` split may be worth adding.
+- Next: M1.12 — file identity at first sight.
 
 ### 2026-11-28 — M1.10 Pending downloads
 - Built:
