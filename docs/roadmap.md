@@ -39,7 +39,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
 - [x] **M0.7 CLI entry point** — `cli.py`
   Minimal CLI (`magnet --version`, `magnet db upgrade`, `magnet db current`) calling `magnet.database.migrate`. Declare the `magnet` console script — but invoke it as `python -m magnet` on this PC (Smart App Control).
   Done when: commands run from the venv; smoke test passes.
-- [ ] **M0.8 pytest + CI**
+- [x] **M0.8 pytest + CI**
   pytest, pytest-cov, markers (`windows` for real-monitoring tests), CI workflow running ruff, mypy, tests.
   Done when: CI config committed; `pytest` passes locally.
 - [x] **M0.9 docs/architecture.md** — first version written during M0.2.
@@ -223,7 +223,9 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
 - [ ] **M6.5 Integrity checks + daily backups (keep 7)**
 - [ ] **M6.6 Start at login + crash watchdog** (3 restarts/hour).
 - [ ] **M6.7 Kill-during-write test**
-- [ ] **M6.8 PyInstaller one-folder build, per-user install**
+- [ ] **M6.8 Release build, per-user install** — ⚠ Smart App Control (D13)
+  First prototype: plain `.py` files launched by the signed `pythonw.exe` (no PyInstaller `.exe`). Check it starts at login on this PC with Smart App Control on. Only if that fails: PyInstaller + code signing, or the user's choice on Smart App Control.
+  Done when: Magnet starts at login on this PC without being blocked; install needs no admin rights.
 - [ ] **M6.9 "No user file changed" test** — hash a test folder before and after the full suite.
 - [ ] **🚪 GATE M6** — see spec §13 M6 gate.
 

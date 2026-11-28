@@ -45,12 +45,13 @@ py -V:3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 ```
 
-Checks — always run tools as `python -m …`. Windows Smart App Control on the
-dev machine blocks the unsigned `.exe` launchers that pip puts in `.venv\Scripts`.
+Checks: one command runs everything CI runs (ruff, mypy, import contracts,
+pytest, coverage ≥ 80% in attribution/files/database):
 
 ```powershell
-.\.venv\Scripts\python.exe -m ruff check .
-.\.venv\Scripts\python.exe -m ruff format --check .
-.\.venv\Scripts\python.exe -m mypy
-.\.venv\Scripts\python.exe -c "import sys; from importlinter.cli import lint_imports_command; sys.exit(lint_imports_command())"
+.\.venv\Scripts\python.exe scripts\check.py          # add --fast to skip coverage
 ```
+
+Always run tools as `python -m …` (e.g. `python -m pytest`, `python -m magnet db upgrade`).
+Windows Smart App Control on the dev machine blocks the unsigned `.exe` launchers
+that pip puts in `.venv\Scripts` (see docs/architecture.md D13).

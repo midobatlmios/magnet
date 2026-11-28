@@ -11,6 +11,7 @@ Recorded 2026-11-28. Answers to spec §19 step 1 and the open questions in spec 
 | Admin rights | User is in the Administrators group, but runs non-elevated (UAC). Elevation is possible when asked. | Detected |
 | Python | Only 3.15.2 installed (`py` launcher present). **Decision: install Python 3.12 alongside it** for Magnet (done in M0.4). | Detected + User |
 | Git | 2.56.1, on PATH | Detected |
+| Smart App Control | **On.** Blocks unsigned executables, incl. pip's `.venv\Scripts\*.exe` launchers. Found in M0.4/M0.7. | Detected |
 
 **Impact:** the normal path must still work without elevation (spec §5.4, §12). The optional USN journal (M6.4) is possible since the user can elevate.
 
@@ -80,4 +81,4 @@ Default exclusions should also cover Firefox private windows ("Private Browsing"
 | French query words in V1? | No — English in V1, French in V2. |
 | 30 days retention for raw titles? | Yes. |
 | Which design tools daily? | None. IDEs: VS Code, JetBrains. |
-| Code signing for V1? | No. |
+| Code signing for V1? | No — **but see architecture.md D13**: Smart App Control blocks unsigned `.exe` files on this PC, so the release plan avoids shipping one. May be revisited in M6.8. |

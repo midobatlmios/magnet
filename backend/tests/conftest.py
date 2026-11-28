@@ -3,9 +3,20 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 import pytest
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Skip ``@pytest.mark.windows`` tests when not running on Windows."""
+    if sys.platform == "win32":
+        return
+    skip = pytest.mark.skip(reason="needs Windows")
+    for item in items:
+        if "windows" in item.keywords:
+            item.add_marker(skip)
 
 
 @pytest.fixture(autouse=True)

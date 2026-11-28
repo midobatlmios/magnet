@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0.1–M0.7, M0.9 done
-**Next up:** M0.8 — pytest + CI (last task before the M0 gate)
+**Current position:** all M0 tasks done (M0.1–M0.9)
+**Next up:** 🚪 GATE M0 — fresh clone installs and passes CI; DB created and migrated by one command
 
 ---
 
@@ -21,6 +21,19 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M0.8 pytest + CI (+ Smart App Control docs)
+- Built:
+  - pytest config in pyproject: testpaths, `--strict-markers`, `--strict-config`, warnings are errors, `xfail_strict`; markers `windows` (auto-skipped off Windows via conftest hook) and `slow`.
+  - coverage config: source `magnet`, branch coverage.
+  - `backend/scripts/check.py` — runs ruff lint, ruff format, mypy (magnet, tests, scripts), import contracts, pytest with coverage, then **fails if coverage of attribution/ + files/ + database/ < 80%** (spec §17). `--fast` skips coverage; `--no-windows` skips windows-marked tests. All tools via `python -m` (D13).
+  - `.github/workflows/ci.yml` — windows-latest, Python 3.12, `pip install -e ".[dev]"`, `python scripts/check.py --no-windows`, uploads coverage.xml.
+  - Smart App Control recorded: architecture.md D13 + risk row, environment.md, roadmap M6.8 rewritten (first try: plain `.py` run by signed `pythonw.exe`).
+- Files changed: backend/pyproject.toml, backend/tests/conftest.py, backend/scripts/check.py, .github/workflows/ci.yml, README.md, docs/*
+- Tests run: `python scripts\check.py` → all 6 steps ok, **48 passed**, guarded coverage 88% (total 95%); `check.py --no-windows --fast` (CI variant) ok. Real `%LOCALAPPDATA%\Magnet` untouched.
+- Gate status: n/a
+- Known limits: **the CI workflow has not run on GitHub** — the repo has no remote yet; it was only verified by running the same script locally. The non-Windows skip branch in conftest is untested (no windows-marked tests exist yet).
+- Next: M0 gate check.
 
 ### 2026-11-28 — M0.7 CLI entry point
 - Built: `magnet/cli.py` (argparse, no new dependency): `--version`, global `--config FILE`, `db upgrade` (reports "empty -> 0001" or "already at revision"), `db current` (never creates the DB; says up to date / behind head). Exit codes 0 / 1 (MagnetError, one-line `error:` on stderr, no traceback) / 2 (usage). `magnet/__main__.py` for `python -m magnet`; `magnet` console script declared in pyproject.

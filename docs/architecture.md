@@ -113,6 +113,7 @@ Everything else as spec §9.
 | D9 | Python **3.12**, installed alongside the existing 3.15. | User (M0.1) | Spec target; Windows deps are proven on it. |
 | D11 | **Migrations live in `magnet/database/migrations/`**, not `backend/migrations/` (spec §18). The app migrates through `magnet.database.migrate`; `backend/alembic.ini` exists only for developer commands. | Claude (M0.6) | The engine migrates at startup in the installed PyInstaller build, so migrations must ship as package data. |
 | D12 | SQLite transactions use SQLAlchemy's recipe: pysqlite autocommit off (`isolation_level=None`) plus an explicit `BEGIN` on each transaction. | Claude (M0.6) | pysqlite's implicit transaction handling breaks rollback of DDL and savepoints. |
+| D13 | **Unsigned executables are blocked by Smart App Control on the target PC.** Development uses `python -m …` only. For release, **first try: ship Magnet as plain `.py` files run by the official, PSF-signed `pythonw.exe`** (embeddable or installed Python) instead of a PyInstaller `.exe`. Fallbacks, decided in M6.8: a code-signing certificate (reopens the M0.1 "no code signing" answer) or the user choosing to turn Smart App Control off. | User + Claude (after M0.7) | Spec §12 plans PyInstaller, which produces an unsigned `.exe`. |
 | D10 | Firefox is the main download browser; its Zone.Identifier contents are verified in M1.16 before deciding on a Firefox history reader (M1.20b). | User (M0.1) | Spec assumes Chromium behaviour. |
 
 ## 7. Top risks (spec §21 + this machine)
@@ -128,6 +129,7 @@ Everything else as spec §9.
 | Unicode paths (e.g. "Technique Résistances Maroc") | Unicode fixtures in watcher, identity and discovery tests |
 | Elevated windows, network drives, WSL, Remote Desktop | As spec §21 |
 | Antivirus flags the monitor | No injection, no keyboard hooks; unsigned V1 accepted |
+| **Smart App Control blocks unsigned executables** (confirmed on the dev PC: `magnet.exe`, `lint-imports.exe` blocked) | Dev: run every tool as `python -m …` (D13). Release: see D13 — a PyInstaller `magnet.exe` would likely be blocked, so start-at-login would fail. |
 
 ## 8. Not decided yet (will be settled in the named task)
 

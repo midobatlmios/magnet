@@ -33,6 +33,28 @@ dev = [
 [tool.hatch.build.targets.wheel]
 packages = ["magnet"]
 
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config", "-p", "no:cacheprovider"]
+xfail_strict = true
+filterwarnings = ["error"]
+markers = [
+    "windows: needs real Windows APIs or a live desktop session; skipped elsewhere",
+    "slow: takes more than a few seconds",
+]
+
+# ---------------------------------------------------------------- coverage
+[tool.coverage.run]
+source = ["magnet"]
+branch = true
+omit = ["magnet/__main__.py"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+exclude_also = ["if TYPE_CHECKING:", "raise AssertionError", "\\.\\.\\."]
+
 # ---------------------------------------------------------------- ruff
 [tool.ruff]
 target-version = "py312"
