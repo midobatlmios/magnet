@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** all M0 tasks done (M0.1–M0.9)
-**Next up:** 🚪 GATE M0 — fresh clone installs and passes CI; DB created and migrated by one command
+**Current position:** ✅ M0 complete, gate passed (awaiting user sign-off)
+**Next up:** M1.1 — Observation tables migration
 
 ---
 
@@ -21,6 +21,16 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — 🚪 GATE M0
+- Method: `git clone` of commit 08d2d01 into `%TEMP%\magnet-gate-m0` (no ignored or untracked files carried over), then the README setup steps only.
+- Results:
+  - Install: `py -V:3.12 -m venv .venv` + `pip install -e ".[dev]"` → exit 0, Python 3.12.10, `magnet` imported from the clone.
+  - CI checks: `python scripts\check.py` → all 6 steps ok, **48 passed**, coverage 95% total / 88% guarded (≥ 80% required). CI variant `--no-windows` → ok.
+  - One command: `python -m magnet db upgrade` (scratch `MAGNET_DATA_DIR`) → "empty -> 0001", exit 0; `db current` → "Revision 0001 (up to date)"; DB inspected: tables `alembic_version`, `engine_state`, `settings`; journal_mode `wal`.
+  - Clone working tree still clean after the run; real `%LOCALAPPDATA%\Magnet` never created. Temp clone deleted.
+- Gate status: **passed locally.** Caveat: "passes CI" was checked by running the CI script on a fresh clone, not on GitHub — the repo has no remote. The first push must produce a green Actions run.
+- Next: user sign-off, then M1.1.
 
 ### 2026-11-28 — M0.8 pytest + CI (+ Smart App Control docs)
 - Built:

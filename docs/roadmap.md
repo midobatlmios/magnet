@@ -43,7 +43,8 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
   pytest, pytest-cov, markers (`windows` for real-monitoring tests), CI workflow running ruff, mypy, tests.
   Done when: CI config committed; `pytest` passes locally.
 - [x] **M0.9 docs/architecture.md** — first version written during M0.2.
-- [ ] **🚪 GATE M0** — a fresh clone installs and passes CI; DB created and migrated by one command.
+- [x] **🚪 GATE M0** — a fresh clone installs and passes CI; DB created and migrated by one command.
+  Passed 2026-11-28 on a fresh local clone (see progress.md). GitHub Actions not yet run (no remote) — the first push must show a green run.
 
 ---
 
