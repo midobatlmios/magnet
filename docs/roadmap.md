@@ -102,7 +102,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
   Done when: test with engine stopped, files added, engine started.
 
 ### Origin (spec §5.5)
-- [ ] **M1.16 Zone.Identifier reader** — `origin/zone_identifier.py`
+- [x] **M1.16 Zone.Identifier reader** — `origin/zone_identifier.py`
   Read-only; ZoneId, HostUrl, ReferrerUrl.
   **Also: download a file with Firefox (main browser) and record exactly what it writes.** If no URLs → add task M1.20b.
   Done when: tests on files with and without the stream; stream never modified; Firefox finding recorded in progress.md.
@@ -116,7 +116,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
 - [ ] **M1.20 Browser download history (opt-in)** — `origin/browser_history.py`
   Copy Chrome/Edge History to temp, read only downloads tables, only for watched-folder files; version check. (Edge is secondary here; lower priority.)
   Done when: test against a fixture SQLite DB; off by default.
-- [ ] **M1.20b Firefox download history (opt-in)** — *only if M1.16 shows Firefox omits URLs*
+- [ ] **M1.20b Firefox download history (opt-in)** — ⏸ **deferred (user, M1.16): decide after the M1 7-day run.** Build only if the share of new downloads without `HostUrl` is high. Census at M1.16: 41 downloads with a stream, 36 (88%) with `HostUrl`; the controlled Firefox test couldn't be completed (files not found in any watched folder).
   Copy `places.sqlite` to temp, read only download annotations, read-only; version check.
   Done when: test against a fixture places.sqlite; off by default.
 
@@ -130,6 +130,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
 - [ ] **M1.23 `magnet status`** — collector health report.
 - [ ] **M1.24 Footprint check** — CPU < 2% avg, memory < 150 MB (spec §2.8).
   Done when: measurement script and result recorded in progress.md.
+- [ ] **M1.25 Gate measurements** — during the 7-day run also report: share of new downloads with / without `HostUrl` and `ReferrerUrl` (decides M1.20b); whether reading streams / first bytes changing "Date accessed" matters (decide for M6, see progress M1.16).
 - [ ] **🚪 GATE M1** — 7 days continuous on the real machine; no file missed vs. full rescan; excluded apps never stored; clean restart recovery; CPU/memory within targets.
 
 ---

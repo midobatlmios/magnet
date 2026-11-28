@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.15 done
-**Next up:** M1.16 — Zone.Identifier reader (+ check what Firefox writes)
+**Current position:** M0 signed off by the user · M1.1–M1.16 done (M1.20b deferred to after the 7-day run)
+**Next up:** M1.17 — Recent items (.lnk)
 
 ---
 
@@ -21,6 +21,16 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M1.16 Zone.Identifier reader
+- Built: `origin/zone_identifier.py` — `read_zone_identifier(path) -> ZoneInfo | None` (never raises): opens `path:Zone.Identifier` read-only with full sharing (read/write/delete), reads ≤ 64 KB, closes; `parse()` (case-insensitive INI, keeps every field, tolerant of junk), `decode()` (UTF-8, UTF-8 BOM, UTF-16 BOM, cp1252 fallback). `ZoneInfo`: zone_id + name, host_url, referrer_url, has_url, fields. Never writes or strips the stream.
+- Files changed: backend/magnet/origin/zone_identifier.py, backend/tests/unit/test_zone_identifier.py, docs/*
+- Tests run: `scripts\check.py` all ok — **426 passed** (19 new). Parsing: Chromium-style full stream, bare `ZoneId` only, case/extra fields (`LastWriterPackageFamilyName`, `AppZoneId`), URLs containing `=` and `%`, 4 unusable texts, non-numeric zone, empty values, 3 encodings, cp1252. **Real streams (Windows):** read a real ADS; no stream / missing file → None; **20 reads leave the file, the stream and the modified time identical (SHA-256)**; Unicode path; another process deleted the file while Magnet was reading its stream in a loop — 0 errors. Coverage 94%.
+- **Census of the user's Downloads** (counts only — no names, no URLs): 67 files, 41 with a Zone.Identifier (all ZoneId 3), **36 with HostUrl (88%)**, 23 also with ReferrerUrl, 5 zone only.
+- **Firefox check:** the user saved two test files (normal + private window), but they could not be found in Downloads, Documents (Firefox's `browser.download.lastDir`), Desktop, Pictures or OneDrive. I read only Firefox's download-folder prefs; I did **not** read its download history (that's the opt-in M1.20b is about). **User decision: defer M1.20b; decide from the 7-day run** (new task M1.25 measures it).
+- **Finding:** reading a file's first bytes or its stream updates its *Date accessed* (last-access updates are enabled on this PC) — every Downloads file showed "accessed 3 min ago" after the census. Content and modified time never change. Avoiding it would need `FILE_WRITE_ATTRIBUTES` + `SetFileTime(-1)`, i.e. a write-capable handle on user files; recorded for a decision in M6 (M1.25 note).
+- Gate status: n/a
+- Next: M1.17 — Recent items (.lnk).
 
 ### 2026-11-28 — M1.15 Startup catch-up
 - Built:
