@@ -33,11 +33,11 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · ⏸ waiting on u
 - [x] **M0.5 Core: config, logging, clock, errors** — spec §12, §17
   `core/config.py` (pydantic-settings, no hardcoded user paths), `core/logging.py` (JSON formatter, correlation ID, no titles/paths at INFO+), `core/clock.py` (injectable UTC-ms clock), `core/errors.py`.
   Done when: unit tests cover config loading from file + env, JSON log shape, fake clock.
-- [ ] **M0.6 Database base + first migration** — spec §9
+- [x] **M0.6 Database base + first migration** — spec §9
   `database/engine.py` (WAL, foreign_keys, synchronous=NORMAL, busy timeout 5 s), Alembic setup, first migration with `settings` and `engine_state` tables only. DB in `%LOCALAPPDATA%\Magnet\magnet.db` (overridable for tests).
   Done when: `magnet db upgrade` creates and migrates a fresh DB; test checks PRAGMAs; upgrade + downgrade tested.
 - [ ] **M0.7 CLI entry point** — `cli.py`
-  Minimal CLI (`magnet --version`, `magnet db upgrade`).
+  Minimal CLI (`magnet --version`, `magnet db upgrade`, `magnet db current`) calling `magnet.database.migrate`. Declare the `magnet` console script — but invoke it as `python -m magnet` on this PC (Smart App Control).
   Done when: commands run from the venv; smoke test passes.
 - [ ] **M0.8 pytest + CI**
   pytest, pytest-cov, markers (`windows` for real-monitoring tests), CI workflow running ruff, mypy, tests.

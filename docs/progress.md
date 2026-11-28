@@ -3,8 +3,8 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0.1–M0.5, M0.9 done
-**Next up:** M0.6 — Database base + first migration
+**Current position:** M0.1–M0.6, M0.9 done
+**Next up:** M0.7 — CLI entry point
 
 ---
 
@@ -21,6 +21,19 @@ Never claim a feature works without a test that shows it.
 ```
 
 ---
+
+### 2026-11-28 — M0.6 Database base + first migration
+- Built:
+  - `database/engine.py` — `create_db_engine(path)`: creates the folder, applies WAL / foreign_keys=ON / synchronous=NORMAL / busy_timeout=5000 on every connection, explicit-BEGIN transaction recipe (D12).
+  - `database/models.py` — `Base` with deterministic constraint naming; `SettingRow` (`settings`: key, value_json) and `EngineStateRow` (`engine_state`: key, value).
+  - `database/migrations/` (inside the package — D11): `env.py` (uses a passed-in connection, or Magnet settings when run from the alembic CLI; batch mode for SQLite), `script.py.mako`, `versions/0001_initial.py`.
+  - `database/migrate.py` — `upgrade`, `downgrade`, `current_revision`, `head_revision`; all failures surface as `DatabaseError`.
+  - `backend/alembic.ini` for developer autogenerate commands only.
+- Files changed: backend/magnet/database/*, backend/alembic.ini, backend/tests/unit/test_database.py, removed backend/migrations/.gitkeep, docs/*
+- Tests run: `pytest tests` → **40 passed** (11 new): PRAGMAs; rollback; FK enforcement; upgrade creates tables at head 0001; idempotent upgrade; downgrade to base + re-upgrade; **models match migrations** (autogenerate diff empty); data survives upgrade; default location from settings; Unicode path; bad path → DatabaseError. Total coverage 95%. ruff + mypy clean (34 files). Dev CLI checked: `python -m alembic upgrade head` / `current` → `0001 (head)`; `alembic check` → no new operations.
+- Gate status: n/a
+- Known limits: the `settings` table and the TOML settings file both exist; which one wins for UI-edited values is decided when the Settings page is built (M5.7). `env.py` CLI branch is covered by the manual check, not by pytest.
+- Next: M0.7 — CLI (`magnet --version`, `magnet db upgrade`).
 
 ### 2026-11-28 — M0.5 Core: config, logging, clock, errors
 - Built:

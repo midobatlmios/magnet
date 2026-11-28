@@ -111,6 +111,8 @@ Everything else as spec §9.
 | D7 | **Three processes, not two:** launcher (start at login + crash restart), engine, and the stateless browser tab. | Claude | The spec's "small watchdog in the startup entry" is itself a process. |
 | D8 | CLI ↔ engine uses the same localhost API with a per-install token from `%LOCALAPPDATA%\Magnet\`, file readable only by the user. | Claude | One protocol; no extra IPC to secure. |
 | D9 | Python **3.12**, installed alongside the existing 3.15. | User (M0.1) | Spec target; Windows deps are proven on it. |
+| D11 | **Migrations live in `magnet/database/migrations/`**, not `backend/migrations/` (spec §18). The app migrates through `magnet.database.migrate`; `backend/alembic.ini` exists only for developer commands. | Claude (M0.6) | The engine migrates at startup in the installed PyInstaller build, so migrations must ship as package data. |
+| D12 | SQLite transactions use SQLAlchemy's recipe: pysqlite autocommit off (`isolation_level=None`) plus an explicit `BEGIN` on each transaction. | Claude (M0.6) | pysqlite's implicit transaction handling breaks rollback of DDL and savepoints. |
 | D10 | Firefox is the main download browser; its Zone.Identifier contents are verified in M1.16 before deciding on a Firefox history reader (M1.20b). | User (M0.1) | Spec assumes Chromium behaviour. |
 
 ## 7. Top risks (spec §21 + this machine)
