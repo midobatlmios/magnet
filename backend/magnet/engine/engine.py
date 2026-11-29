@@ -69,6 +69,9 @@ from magnet.privacy.retention import RETENTION_INTERVAL_S, RetentionJob
 log = get_logger(__name__)
 
 HEARTBEAT_S = 60.0
+# GATE M1 / D18: the engine measures itself during the real run (footprint.jsonl).
+FOOTPRINT_S = 600.0
+FOOTPRINT_FILE = "footprint.jsonl"
 # Once a second: notices `magnet pause` promptly (a 5 s tick missed short pauses'
 # markers in M1.21 tests); it only reads one tiny file, so the cost is negligible.
 HOUSEKEEPING_S = 1.0
@@ -192,6 +195,14 @@ class MagnetEngine:
             )
             p.threads.append(
                 PeriodicThread(
+                    self._log_footprint,
+                    FOOTPRINT_S,
+                    name="magnet-footprint",
+                    run_immediately=True,
+                ).start()
+            )
+            p.threads.append(
+                PeriodicThread(
                     self._write_status,
                     health.STATUS_INTERVAL_S,
                     name="magnet-status",
@@ -287,6 +298,28 @@ class MagnetEngine:
         if q is not None:
             now = self.clock.now_ms()
             q.submit(lambda session: engine_state.record_heartbeat(session, now))
+
+    def _log_footprint(self) -> None:
+        """One JSON line: own CPU-seconds, memory and power source (GATE M1, D18)."""
+        import json
+        import os
+
+        from magnet.core.procstats import ProcessMonitor, power_source
+
+        with ProcessMonitor(os.getpid()) as mon:
+            s = mon.sample()
+        line = {
+            "ts": self.clock.now_ms(),
+            "pid": os.getpid(),
+            "started_at_ms": self.started_at_ms,
+            "cpu_s": round(s.cpu_s, 3),
+            "working_set": s.working_set,
+            "private": s.private,
+            "power": power_source(),
+        }
+        path = self.settings.data_dir / FOOTPRINT_FILE
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(line) + "\n")
 
     def _write_status(self, *, stopped: bool = False) -> None:
         data = health.snapshot(

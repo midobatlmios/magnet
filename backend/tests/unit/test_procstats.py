@@ -115,3 +115,58 @@ def test_verdict_thresholds() -> None:
     assert fp.verdict({**ok, "max_sample_gap_s": 300.0})["valid"] is False  # machine slept
     bad = {"peak_working_set_mb": 151}
     assert fp.verdict(bad) == {"valid": True, "cpu": False, "memory": False}
+
+
+def test_gate_report_footprint_skips_sleep_and_restarts() -> None:
+    spec = importlib.util.spec_from_file_location("gate_report", SCRIPT.with_name("gate_report.py"))
+    assert spec is not None and spec.loader is not None
+    gr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gr)
+    ten_min = 600_000
+    lines = [
+        {
+            "pid": 1,
+            "ts": 0,
+            "cpu_s": 0.0,
+            "working_set": 80 * MB,
+            "private": 60 * MB,
+            "power": "ac",
+        },
+        {
+            "pid": 1,
+            "ts": ten_min,
+            "cpu_s": 6.0,
+            "working_set": 90 * MB,
+            "private": 61 * MB,
+            "power": "ac",
+        },
+        # machine asleep 8 h: not counted
+        {
+            "pid": 1,
+            "ts": ten_min + 8 * 3_600_000,
+            "cpu_s": 7.0,
+            "working_set": 85 * MB,
+            "private": 61 * MB,
+            "power": "battery",
+        },
+        {
+            "pid": 2,
+            "ts": 0,
+            "cpu_s": 100.0,
+            "working_set": 70 * MB,
+            "private": 50 * MB,
+            "power": "battery",
+        },  # restart: new pid, cpu from 0
+        {
+            "pid": 2,
+            "ts": ten_min,
+            "cpu_s": 106.0,
+            "working_set": 70 * MB,
+            "private": 50 * MB,
+            "power": "battery",
+        },
+    ]
+    f = gr.footprint(lines)
+    assert f["cpu_core_pct"] == pytest.approx(1.0)  # 12 s over 20 min
+    assert f["hours_measured"] == pytest.approx(0.3)
+    assert f["peak_working_set_mb"] == 90.0 and f["battery_share"] == 0.5

@@ -4,9 +4,16 @@ One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
 **Current position:** M0 signed off by the user · M1.1–M1.19, M1.21–M1.24 done (M1.20 dropped; M1.20b deferred)
-**Next up:** CPU judged on the 7-day run (D18, user decision 2026-11-29) · then the 7-day run (needs the user's go-ahead to start recording for real)
+**Next up:** 7-day run in progress (started 2026-11-29) · then the 7-day run (needs the user's go-ahead to start recording for real)
 
 ---
+
+### 2026-11-29 — M1.25 Gate measurements set up; 7-day run started
+- Built: the engine logs its own CPU-seconds, memory and power source every 10 min to `<data_dir>/footprint.jsonl` (D18 is judged on this); `scripts/gate_report.py` (read-only, no lock, counts only): engine starts / clean stops / crashes, average CPU % of one core over running time (sleep gaps and restarts excluded), peak memory, battery share, files on disk vs present records now (missed files), stored context rows an exclusion should have stripped (must be 0), live downloads with / without HostUrl and ReferrerUrl (decides M1.20b), NTFS last-access setting.
+- **Date accessed (M1.25 question): last-access updates are ENABLED on this PC** (`DisableLastAccess = 2`, System Managed) → Magnet's reads (file head, Zone stream, EXIF) update "Date accessed", once for every existing file at the first-start baseline, then for each new file. Storage Sense is on but its Downloads cleanup is "never", so nothing gets kept or deleted because of it. Fix options for M6: open with last-access preservation (`SetFileTime` with 0xFFFFFFFF on the handle) — decide then.
+- User go-ahead (2026-11-29): start recording on the real machine for the 7-day run.
+- Tests: unit test for the footprint average (sleep gap and restart excluded); engine integration tests pass; ruff + mypy clean.
+- Next: let it run 7 days; run `python scripts\gate_report.py` daily-ish; then GATE M1.
 
 ### 2026-11-29 — M1.24 follow-up: strict CPU target (D18)
 - User decision: CPU target = **< 2 % of one logical CPU** (D18).
