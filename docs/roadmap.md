@@ -125,7 +125,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 - [x] **M1.22 Retention** — `privacy/retention.py`
   Raw titles cleared after 30 days (`title_redacted = 1`), including titles inside attribution explanations and the FTS index (D2a — those parts land with M3/M4; extend this job then), **and the window title stored with screenshot context in `file_origins.raw_json` (M1.19)**.
   Done when: test with fake clock.
-- [ ] **M1.23 `magnet status`** — collector health report.
+- [x] **M1.23 `magnet status`** — collector health report (`engine/health.py` → `status.json`, `engine/status_report.py`; exit code 3 when unhealthy).
 - [ ] **M1.24 Footprint check** — CPU < 2% avg, memory < 150 MB (spec §2.8).
   Done when: measurement script and result recorded in progress.md.
 - [ ] **M1.25 Gate measurements** — during the 7-day run also report: share of new downloads with / without `HostUrl` and `ReferrerUrl` (decides M1.20b); whether reading streams / first bytes changing "Date accessed" matters (decide for M6, see progress M1.16).

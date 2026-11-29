@@ -37,6 +37,10 @@ class PeriodicThread:
         self.last_error: str | None = None
 
     @property
+    def name(self) -> str:
+        return self._thread.name
+
+    @property
     def is_alive(self) -> bool:
         return self._thread.is_alive()
 

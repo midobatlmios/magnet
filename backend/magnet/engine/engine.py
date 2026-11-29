@@ -13,7 +13,8 @@ Start order (each step relies on the ones before it):
    between them; then the periodic rescanner (M1.14);
 8. window collector (hooks M1.5 + poll M1.6) and idle detector (M1.7);
 9. timers: housekeeping (pause markers, abandoned downloads), heartbeat, and
-   title retention (M1.22: once at start, then hourly).
+   title retention (M1.22: once at start, then hourly), and the health snapshot
+   in ``status.json`` read by ``magnet status`` (M1.23, every 10 s).
 
 ``stop()`` runs in reverse; every step is guarded so one failing part cannot
 leave the others running or the lock held. A clean stop is recorded last.
@@ -57,6 +58,7 @@ from magnet.database.repositories import engine_state
 from magnet.database.repositories import files as files_repo
 from magnet.database.repositories.exclusions import load_exclusion_set
 from magnet.database.write_queue import WriteQueue
+from magnet.engine import health
 from magnet.engine.pipeline import FilePipeline
 from magnet.files.stability import StabilityGate
 from magnet.origin.screenshot import ForegroundHistory
@@ -140,6 +142,8 @@ class MagnetEngine:
         self._lock = WriteLock(settings.data_dir)
         self.parts = EngineParts()
         self._running = False
+        self.started_at_ms: int | None = None
+        self._clean_stop = False
 
     @property
     def running(self) -> bool:
@@ -152,6 +156,7 @@ class MagnetEngine:
             raise RuntimeError("engine already running")
         s, p = self.settings, self.parts
         self._lock.acquire()  # raises LockHeldError if another engine runs
+        self.started_at_ms = self.clock.now_ms()
         try:
             migrate.upgrade(s.db_path)
             p.db = create_db_engine(s.db_path)
@@ -182,6 +187,14 @@ class MagnetEngine:
                     p.retention.run,
                     RETENTION_INTERVAL_S,
                     name="magnet-retention",
+                    run_immediately=True,
+                ).start()
+            )
+            p.threads.append(
+                PeriodicThread(
+                    self._write_status,
+                    health.STATUS_INTERVAL_S,
+                    name="magnet-status",
                     run_immediately=True,
                 ).start()
             )
@@ -275,6 +288,20 @@ class MagnetEngine:
             now = self.clock.now_ms()
             q.submit(lambda session: engine_state.record_heartbeat(session, now))
 
+    def _write_status(self, *, stopped: bool = False) -> None:
+        data = health.snapshot(
+            self.parts,
+            now_ms=self.clock.now_ms(),
+            started_at_ms=self.started_at_ms,
+            stopped=stopped,
+        )
+        data["clean_stop"] = stopped and self._clean_stop
+        try:
+            health.write_status(self.settings.data_dir, data)
+        except OSError:
+            # e.g. a reader has the file open at that instant (Windows); next tick retries
+            log.warning("status file not written", exc_info=True)
+
     def _housekeeping(self) -> None:
         p = self.parts
         if p.sink is not None:
@@ -288,6 +315,7 @@ class MagnetEngine:
         if not self._running:
             return
         p = self.parts
+        self._clean_stop = clean
         steps: list[tuple[str, Callable[[], object]]] = []
         if p.hooks is not None:
             steps.append(("hooks", p.hooks.stop))
@@ -311,6 +339,7 @@ class MagnetEngine:
                 )
         if p.queue is not None:
             steps.append(("writer", p.queue.stop))
+        steps.append(("status file", lambda: self._write_status(stopped=True)))
         if p.db is not None:
             steps.append(("database", p.db.dispose))
         steps.append(("lock", self._lock.release))

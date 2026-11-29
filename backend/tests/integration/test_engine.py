@@ -309,3 +309,33 @@ def test_second_engine_refused_while_one_runs(
         first.stop()
     second = make_engine(settings, home, windows).start()  # free again
     second.stop()
+
+
+def test_status_reports_running_engine_then_clean_stop(
+    settings: Settings, home: dict[str, Path], windows: FakeWindowApi
+) -> None:
+    """M1.23: `magnet status` sees the live engine's collectors, then the clean stop."""
+    from magnet.engine import health
+    from magnet.engine.status_report import build_report, format_report
+
+    clock = SystemClock()
+    engine = make_engine(settings, home, windows).start()
+    try:
+        assert wait_for(lambda: health.read_status(settings.data_dir) is not None)
+        (home["downloads"] / "a.txt").write_text("hello", encoding="utf-8")
+        assert wait_for(lambda: build_report(settings, clock).db is not None)
+        r = build_report(settings, clock)
+        assert r.state == "running" and r.ok, format_report(r)
+        names = {c.name for c in r.checks}
+        assert {
+            "engine", "database writer", "window collector", "idle detector", "file watcher",
+            "rescanner", "stability gate", "download tracker", "file pipeline", "title retention",
+        } <= names  # fmt: skip
+        assert not any(n.startswith("thread ") for n in names)  # healthy threads not listed
+        raw = health.status_path(settings.data_dir).read_text(encoding="utf-8")
+        assert "smart-task-manager" not in raw  # no window titles in the status file
+    finally:
+        engine.stop()
+    r = build_report(settings, clock)
+    assert r.state == "stopped" and r.clean_stop is True
+    assert "stopped cleanly" in format_report(r)

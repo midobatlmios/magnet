@@ -3,7 +3,8 @@
 Run as ``python -m magnet …`` (on machines with Smart App Control the ``magnet.exe``
 launcher may be blocked). Uses argparse from the standard library; no extra dependency.
 
-Exit codes: 0 success, 1 Magnet error (message on stderr), 2 usage error.
+Exit codes: 0 success, 1 Magnet error (message on stderr), 2 usage error,
+3 ``magnet status`` found a problem (engine not running or a collector down).
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from magnet.privacy.pause import PauseControl
 
 EXIT_OK = 0
 EXIT_ERROR = 1
+EXIT_UNHEALTHY = 3
 
 
 def package_version() -> str:
@@ -63,6 +65,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     commands.add_parser("resume", help="resume recording")
     commands.add_parser("run", help="run the engine in this window until Ctrl+C")
+    status = commands.add_parser(
+        "status", help="engine and collector health (exit code 3 if something is wrong)"
+    )
+    status.add_argument("--json", action="store_true", help="machine-readable output")
     return parser
 
 
@@ -117,6 +123,19 @@ def _resume(settings: Settings, out: TextIO) -> int:
     return EXIT_OK
 
 
+def _status(settings: Settings, out: TextIO, as_json: bool) -> int:
+    import json
+
+    from magnet.engine.status_report import build_report, format_report
+
+    report = build_report(settings, SystemClock())
+    if as_json:
+        print(json.dumps(report.to_json(), ensure_ascii=False, indent=2), file=out)
+    else:
+        print(format_report(report), file=out)
+    return EXIT_OK if report.ok else EXIT_UNHEALTHY
+
+
 def _db_upgrade(settings: Settings, out: TextIO) -> int:
     # Writes the database, so it needs the write lock (architecture D6).
     with WriteLock(settings.data_dir):
@@ -168,6 +187,8 @@ def main(
             return _resume(settings, out)
         if args.command == "run":
             return _run(settings, out)
+        if args.command == "status":
+            return _status(settings, out, args.json)
     except MagnetError as exc:
         print(f"error: {exc}", file=err)
         return EXIT_ERROR

@@ -3,10 +3,22 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.19, M1.21, M1.22 done (M1.20 dropped; M1.20b deferred)
-**Next up:** M1.23 `magnet status` · M1.24 footprint · then the 7-day run (needs the user's go-ahead to start recording for real)
+**Current position:** M0 signed off by the user · M1.1–M1.19, M1.21–M1.23 done (M1.20 dropped; M1.20b deferred)
+**Next up:** M1.24 footprint · then the 7-day run (needs the user's go-ahead to start recording for real)
 
 ---
+
+### 2026-11-29 — M1.23 `magnet status`
+- Built:
+  - `engine/health.py` — the engine publishes a health snapshot to `<data_dir>/status.json` (atomic replace) at start, every 10 s (`magnet-status` thread) and once at stop (`stopped`, `clean_stop`): per component alive flag + counters + last error (writer, window collector + hooks, idle, file watcher, rescanner, stability gate, download tracker, pipeline, retention), every periodic thread (alive, runs, errors), watched folder roots, catch-up result. No window titles, no observed file paths. Stand-in for the localhost API (D8), which doesn't exist yet; the same snapshot becomes its status endpoint later.
+  - `engine/status_report.py` + `python -m magnet status [--json]` — **read-only and lock-free** (never takes `magnet.lock`, so it cannot make an engine starting at that instant fail; opens `magnet.db` with `mode=ro`). Engine state: never run / running / stopped (cleanly or after a failed start) / **not responding** (snapshot older than 3 intervals without a stop mark, or a heartbeat but no status file). Checks: error = engine not running, a component or thread stopped, heartbeat stale > 3 min while running, DB unreadable; warn = errors counted while running, writer backlog ≥ 1,000, watched folder missing, pause file corrupt. DB facts: revision, heartbeat, last clean stop, files (missing, baseline), file events and context rows in the last 24 h, titles cleared by retention, origins by source. Pause state shown. Exit **0 healthy, 3 unhealthy** (usable from a scheduled check during the 7-day run). Plain ASCII output.
+  - `PeriodicThread.name`.
+- Bugs found: (1) the snapshot called `WriteQueue.pending` without `()` — every status write would have failed (caught by the engine integration test; mypy can't see it inside a `dict[str, Any]`); (2) em dashes printed as `?` when output is piped (console code page) → ASCII.
+- Files changed: backend/magnet/engine/{health,status_report,engine}.py, backend/magnet/collectors/periodic.py, backend/magnet/cli.py, backend/tests/unit/test_status_report.py, backend/tests/integration/test_engine.py, docs/*
+- Tests run: `scripts\check.py` — pytest **550 passed** (17 new), ruff, mypy, import contracts, coverage ok. Unit (fake clock): never run; running + healthy; snapshot 29 s old = running, 31 s = not responding; stopped cleanly / failed start; heartbeat without status file; corrupt status file; dead component + dead thread → errors; errors/backlog/missing folder → warnings only; pause (indefinite / timed) and corrupt pause file; DB counts on a real migrated DB; stale heartbeat; unreadable DB; the report leaves `magnet.db` byte-identical and takes no lock; CLI exit codes + `--json`. **Integration: real engine (simulated Windows APIs) → report `running`, ok, all 10 components listed, no titles in `status.json`; after stop → `stopped cleanly`.** Live: `python -m magnet status` on this machine → "never run", exit 3, `%LOCALAPPDATA%\Magnet` not created.
+- Gate status: n/a
+- Known limits: the window collector's check is liveness + error counters (a hook that silently stops delivering is covered by the poll, counted as `poll catches`). A paused engine counts as healthy. "Stopped" is reported as an error by design (for the 7-day run, not running = problem).
+- Next: M1.24 — footprint check.
 
 ### 2026-11-29 — M1.22 Title retention
 - Built:
