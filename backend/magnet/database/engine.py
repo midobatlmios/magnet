@@ -1,9 +1,10 @@
 """SQLAlchemy engine for Magnet's single SQLite file (spec §9 conventions).
 
-Every connection gets: WAL journal, foreign keys ON, synchronous=NORMAL and a
-5-second busy timeout. pysqlite's own implicit transaction handling is turned
-off and replaced with an explicit ``BEGIN``, which is SQLAlchemy's documented
-recipe for correct SQLite transactions (including transactional DDL in migrations).
+Every connection gets: WAL journal, foreign keys ON, synchronous=NORMAL, a
+5-second busy timeout and secure_delete (privacy: cleared data is zeroed).
+pysqlite's own implicit transaction handling is turned off and replaced with an
+explicit ``BEGIN``, which is SQLAlchemy's documented recipe for correct SQLite
+transactions (including transactional DDL in migrations).
 """
 
 from __future__ import annotations
@@ -22,6 +23,9 @@ PRAGMAS = (
     "PRAGMA foreign_keys=ON",
     "PRAGMA synchronous=NORMAL",
     f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}",
+    # Zero freed bytes, so a cleared window title (retention, M1.22) is really gone
+    # from the file rather than left in free space.
+    "PRAGMA secure_delete=ON",
 )
 
 

@@ -3,10 +3,24 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.19, M1.21 done (M1.20 dropped; M1.20b deferred)
-**Next up:** M1.22 — retention · M1.23 `magnet status` · M1.24 footprint · then the 7-day run (needs the user's go-ahead to start recording for real)
+**Current position:** M0 signed off by the user · M1.1–M1.19, M1.21, M1.22 done (M1.20 dropped; M1.20b deferred)
+**Next up:** M1.23 `magnet status` · M1.24 footprint · then the 7-day run (needs the user's go-ahead to start recording for real)
 
 ---
+
+### 2026-11-29 — M1.22 Title retention
+- Built:
+  - `privacy/retention.py` — `RetentionJob.run()` clears every window title older than `title_retention_days` (default 30; strictly older than the cutoff): `context_log.window_title` → NULL + `title_redacted = 1` (process, times, flags kept); the screenshot-context title in `file_origins.raw_json` → `window_title: null`, `title_redacted: true` (app kept). Batches of 2,000 through the single writer, looped until nothing is left.
+  - Screenshot context now stores `context_at_ms`; retention ages from it, else from the file's arrival time.
+  - Migration **0004**: partial index `ix_context_log_titled_ts` (`WHERE window_title IS NOT NULL`) so each pass visits only rows still holding a title.
+  - **Really gone from disk**: connections run with `PRAGMA secure_delete=ON` (freed bytes zeroed), and after a pass that changed rows the WAL is checkpointed and truncated.
+  - Engine: runs once at start, then hourly (`magnet-retention` thread); `parts.retention` exposes the last result for `magnet status`.
+- Bug found by the tests: one malformed `raw_json` made `json_extract` raise and would have **stopped the job for good** → `CASE json_valid(...)`; corrupt raw data is dropped once past retention.
+- Files changed: backend/magnet/privacy/retention.py, backend/magnet/database/{engine,models}.py, migrations/versions/0004_context_log_titled_index.py, backend/magnet/engine/{engine,pipeline}.py, backend/tests/unit/test_retention.py, backend/tests/integration/test_engine.py, docs/*
+- Tests run: `scripts\check.py` — pytest **533 passed** (12 new), mypy, import contracts, coverage ok (retention.py 98%). **Fake clock ("done when"): rows at 29 / exactly 30 / 31 days → only the 31-day one cleared; +1 ms → the 30-day one; +1 day → the rest; then nothing (idempotent).** Also: untitled/excluded rows untouched, 7-day setting, 25 rows in batches of 10, screenshot titles aged by context time vs arrival, corrupt JSON doesn't block others, zone origins untouched, and a marker title is absent from the bytes of `magnet.db` and its WAL after the pass. Engine integration: a 31-day-old title present before start is cleared on start, fresh titles kept.
+- Gate status: n/a
+- Known limits: D2a parts for explanations (M3.10) and FTS (M4.1) still to add — noted on those roadmap tasks. Log files are not scrubbed (titles are only logged with `debug_sensitive_logging`). A DB copy or eval snapshot made before a pass keeps its titles (D2: snapshots are separate and deletable).
+- Next: M1.23 — `magnet status`.
 
 ### 2026-11-28 — M1.21 Engine main loop
 - Built:

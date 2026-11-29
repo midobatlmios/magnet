@@ -12,7 +12,8 @@ Start order (each step relies on the ones before it):
 7. the watcher starts *before* the catch-up scan (M1.15), so nothing slips
    between them; then the periodic rescanner (M1.14);
 8. window collector (hooks M1.5 + poll M1.6) and idle detector (M1.7);
-9. timers: housekeeping (pause markers, abandoned downloads) and heartbeat.
+9. timers: housekeeping (pause markers, abandoned downloads), heartbeat, and
+   title retention (M1.22: once at start, then hourly).
 
 ``stop()`` runs in reverse; every step is guarded so one failing part cannot
 leave the others running or the lock held. A clean stop is recorded last.
@@ -61,6 +62,7 @@ from magnet.files.stability import StabilityGate
 from magnet.origin.screenshot import ForegroundHistory
 from magnet.privacy.pause import PauseControl
 from magnet.privacy.redaction import PrivacyFilter
+from magnet.privacy.retention import RETENTION_INTERVAL_S, RetentionJob
 
 log = get_logger(__name__)
 
@@ -101,6 +103,7 @@ class EngineParts:
     catch_up: CatchUpResult | None = None
     threads: list[PeriodicThread] = field(default_factory=list)
     hooks: WinEventHookThread | None = None
+    retention: RetentionJob | None = None
 
 
 def _default_apis() -> tuple[WindowApi | None, InputApi | None, FolderApi | None]:
@@ -172,6 +175,15 @@ class MagnetEngine:
             )
             p.threads.append(
                 PeriodicThread(self._heartbeat, HEARTBEAT_S, name="magnet-heartbeat").start()
+            )
+            p.retention = RetentionJob(p.queue, self.clock, s.title_retention_days, db=p.db)
+            p.threads.append(
+                PeriodicThread(
+                    p.retention.run,
+                    RETENTION_INTERVAL_S,
+                    name="magnet-retention",
+                    run_immediately=True,
+                ).start()
             )
         except BaseException:
             self._running = True  # let stop() unwind whatever started

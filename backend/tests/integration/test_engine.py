@@ -222,6 +222,39 @@ def test_screenshot_gets_window_context(
         raw = json.loads(origin.raw_json or "{}")
         assert raw["process_name"] == "Code.exe"
         assert "smart-task-manager" in raw["window_title"]
+        assert raw["context_at_ms"] >= f.first_seen_at  # title retention ages from here
+
+
+def test_engine_clears_titles_older_than_retention_at_start(
+    settings: Settings, home: dict[str, Path], windows: FakeWindowApi, db: Callable[[], Session]
+) -> None:
+    make_engine(settings, home, windows).start().stop()
+    old_ts = SystemClock().now_ms() - 31 * 86_400_000
+    with db() as s, s.begin():
+        s.add(
+            ContextLogRow(
+                ts=old_ts,
+                event=ContextEvent.FOREGROUND,
+                process_name="firefox.exe",
+                window_title="old private title",
+            )
+        )
+    engine = make_engine(settings, home, windows).start()
+    try:
+        job = engine.parts.retention
+        assert job is not None
+        assert wait_for(lambda: job.last_result is not None)
+        assert job.last_result is not None and job.last_result.context_titles == 1
+    finally:
+        engine.stop()
+    with db() as s:
+        old = s.scalars(select(ContextLogRow).where(ContextLogRow.ts == old_ts)).one()
+        assert old.window_title is None and old.title_redacted
+        assert old.process_name == "firefox.exe"
+        fresh = s.scalars(
+            select(ContextLogRow).where(ContextLogRow.event == ContextEvent.POLL)
+        ).all()
+        assert fresh and all(r.window_title and not r.title_redacted for r in fresh)
 
 
 def test_restart_catches_up_and_respects_exclusions_and_pause(

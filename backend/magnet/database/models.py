@@ -22,6 +22,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     false,
+    text,
     true,
 )
 from sqlalchemy import Enum as SAEnum
@@ -148,7 +149,15 @@ class ContextLogRow(Base):
     idle: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
     excluded: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
 
-    __table_args__ = (Index("ix_context_log_ts", "ts"),)
+    __table_args__ = (
+        Index("ix_context_log_ts", "ts"),
+        # Title retention (M1.22) visits only rows that still hold a title.
+        Index(
+            "ix_context_log_titled_ts",
+            "ts",
+            sqlite_where=text("window_title IS NOT NULL"),
+        ),
+    )
 
 
 class FileRow(Base):

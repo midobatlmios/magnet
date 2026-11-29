@@ -184,6 +184,7 @@ class FilePipeline:
                             "exe_path": w.exe_path,
                             "window_title": w.window_title,
                             "window_since_ms": ctx.window_since_ms,
+                            "context_at_ms": obs.ts,  # title retention ages from here
                             "tool": ctx.tool,
                         },
                     )

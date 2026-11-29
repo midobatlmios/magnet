@@ -122,7 +122,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 - [x] **M1.21 Engine main loop** — `engine/engine.py`, `engine/pipeline.py`, `magnet run`
   Wire collectors → queue → writer; full pipeline per spec §5.3 in one transaction.
   Done when: integration test: new file in temp watched folder → file, event, origin rows written.
-- [ ] **M1.22 Retention** — `privacy/retention.py`
+- [x] **M1.22 Retention** — `privacy/retention.py`
   Raw titles cleared after 30 days (`title_redacted = 1`), including titles inside attribution explanations and the FTS index (D2a — those parts land with M3/M4; extend this job then), **and the window title stored with screenshot context in `file_origins.raw_json` (M1.19)**.
   Done when: test with fake clock.
 - [ ] **M1.23 `magnet status`** — collector health report.
@@ -178,7 +178,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
   Done when: hypothesis tests: score in [0,1], monotonic in evidence, no normalization.
 - [ ] **M3.9 Four-check decision rule** — `attribution/decision.py`
   Strength ≥ 0.60, margin ≥ 0.20, not ambient-only, no decisive contradiction; unsure ≥ 0.25 else unattributed.
-- [ ] **M3.10 Explanations** — `attribution/explanations.py`
+- [ ] **M3.10 Explanations** — `attribution/explanations.py` (+ extend `privacy/retention.py` `redact_batch` to titles in explanations / `candidates_json`, D2a)
 - [ ] **M3.11 Attributions + reviews tables** — append-only, `superseded_by`.
 - [ ] **M3.12 Learned associations** — `attribution/learning.py`, cap 0.8, agree/disagree counts; replay builds them from reviews before arrival only (D5); `attributions.learned_as_of`.
 - [ ] **M3.13 Re-attribution** — replay unreviewed decisions as new rows.
@@ -189,7 +189,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 
 ## M4 — Search and history, command line (spec §6, §7)
 
-- [ ] **M4.1 FTS5 table + migration** — names, titles at arrival, origin domains.
+- [ ] **M4.1 FTS5 table + migration** — names, titles at arrival, origin domains. (+ extend `privacy/retention.py` to clear expired titles from the FTS index, D2a)
 - [ ] **M4.2 Query parser: dates** — table-driven.
 - [ ] **M4.3 Query parser: types, sources, context** (`project:`, `in Photoshop`, `from github.com`).
 - [ ] **M4.4 Query execution + filters** — `search/query.py`.
