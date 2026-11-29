@@ -118,10 +118,8 @@ def test_verdict_thresholds() -> None:
 
 
 def test_gate_report_footprint_skips_sleep_and_restarts() -> None:
-    spec = importlib.util.spec_from_file_location("gate_report", SCRIPT.with_name("gate_report.py"))
-    assert spec is not None and spec.loader is not None
-    gr = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(gr)
+    from magnet.engine import gate as gr
+
     ten_min = 600_000
     lines = [
         {

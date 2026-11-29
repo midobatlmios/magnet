@@ -70,6 +70,8 @@ def build_parser() -> argparse.ArgumentParser:
         "status", help="engine and collector health (exit code 3 if something is wrong)"
     )
     status.add_argument("--json", action="store_true", help="machine-readable output")
+    view = commands.add_parser("view", help="open the read-only local viewer in your browser")
+    view.add_argument("--no-browser", action="store_true", help="only print the link")
     return parser
 
 
@@ -150,6 +152,27 @@ def _status(settings: Settings, out: TextIO, as_json: bool) -> int:
     return EXIT_OK if report.ok else EXIT_UNHEALTHY
 
 
+def _view(settings: Settings, out: TextIO, open_browser: bool) -> int:
+    import webbrowser
+
+    from magnet.api.viewer import Viewer
+
+    viewer = Viewer(settings)
+    print(f"Magnet viewer (read-only, this PC only): {viewer.url}", file=out)
+    print("Press Ctrl+C to close it. Recording is not affected.", file=out)
+    thread = viewer.serve_in_thread()
+    if open_browser:
+        webbrowser.open(viewer.url)
+    try:
+        while thread.is_alive():
+            thread.join(1.0)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        viewer.close()
+    return EXIT_OK
+
+
 def _db_upgrade(settings: Settings, out: TextIO) -> int:
     # Writes the database, so it needs the write lock (architecture D6).
     with WriteLock(settings.data_dir):
@@ -201,6 +224,8 @@ def main(
             return _resume(settings, out)
         if args.command == "run":
             return _run(settings, out)
+        if args.command == "view":
+            return _view(settings, out, not args.no_browser)
         if args.command == "status":
             return _status(settings, out, args.json)
     except MagnetError as exc:
