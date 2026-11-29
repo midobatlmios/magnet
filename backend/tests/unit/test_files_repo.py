@@ -173,3 +173,23 @@ def test_present_under(engine: Engine) -> None:
         assert sorted(found) == [r"C:\U\Desktop\Sub\ÉTÉ.png", r"C:\U\Desktop\a.txt"]
         assert found[r"C:\U\Desktop\a.txt"] == (10, 5_000_000)
         assert gone > 0
+
+
+def test_repeat_report_without_change_adds_no_event(engine: Engine) -> None:
+    """M1.25: a rescan reporting a file already recorded unchanged is not a new event."""
+    f = facts(r"C:\D.pdf", fs_modified_at=500)
+    with Session(engine) as s, s.begin():
+        a = repo.record_present(s, f, FileEventType.CREATED, FileEventSource.STARTUP)
+        b = repo.record_present(
+            s, facts(r"C:\D.pdf", ts=9_000, fs_modified_at=500),
+            FileEventType.CREATED, FileEventSource.RESCAN,
+        )  # fmt: skip
+        assert a == b and len(events(s, a)) == 1
+        row = s.get(FileRow, a)
+        assert row is not None and row.last_seen_at == 9_000
+        # a real change still counts
+        repo.record_present(
+            s, facts(r"C:\D.pdf", ts=9_500, fs_modified_at=600),
+            FileEventType.MODIFIED, FileEventSource.WATCHER,
+        )  # fmt: skip
+        assert [k for k, _, _ in events(s, a)] == [FileEventType.CREATED, FileEventType.MODIFIED]

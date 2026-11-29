@@ -13,6 +13,8 @@ Never claim a feature works without a test that shows it.
 - **Date accessed (M1.25 question): last-access updates are ENABLED on this PC** (`DisableLastAccess = 2`, System Managed) → Magnet's reads (file head, Zone stream, EXIF) update "Date accessed", once for every existing file at the first-start baseline, then for each new file. Storage Sense is on but its Downloads cleanup is "never", so nothing gets kept or deleted because of it. Fix options for M6: open with last-access preservation (`SetFileTime` with 0xFFFFFFFF on the handle) — decide then.
 - User go-ahead (2026-11-29): start recording on the real machine for the 7-day run.
 - Tests: unit test for the footprint average (sleep gap and restart excluded); engine integration tests pass; ruff + mypy clean.
+- **Bug found at the first real start:** 1,356 of the 3,063 baseline files got a second `created` event from a rescan. Cause: with last-access updates on, Magnet's own reads were reported by the watcher as changes (watchdog's default filter includes last-access, attributes, security) → bursts → rescans that ran while the baseline was still queued. Fixes: the watcher listens only to name / size / write-time / creation changes; `record_present` adds no event when a present record at the same path and identity has the same size and modified time (only `last_seen_at` moves). Unit test + the ORM-equivalence property test updated. The 1,356 duplicate events stay in the live DB (baseline files only: never attributed, not in metrics).
+- Tests: 564 passed (unit, integration, windows), ruff + mypy clean.
 - Next: let it run 7 days; run `python scripts\gate_report.py` daily-ish; then GATE M1.
 
 ### 2026-11-29 — M1.24 follow-up: strict CPU target (D18)

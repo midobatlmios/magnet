@@ -22,10 +22,12 @@ The rarer commands (moves, deletes) stay on the ORM.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 
 from sqlalchemy import select
+from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
 from magnet.database.models import (
@@ -117,11 +119,12 @@ def _set_path(row: FileRow, path: str) -> None:
 
 
 _FIND_BY_IDENTITY = (
-    "SELECT id, current_path, path_key, last_seen_at FROM files "
+    "SELECT id, current_path, path_key, status, size, fs_modified_at FROM files "
     "WHERE volume_serial = ? AND file_id_128 = ? LIMIT 1"
 )
 _FIND_BY_PATH = (
-    "SELECT id, current_path, path_key, last_seen_at FROM files WHERE path_key = ? "
+    "SELECT id, current_path, path_key, status, size, fs_modified_at FROM files "
+    "WHERE path_key = ? "
     "ORDER BY status != 'present', last_seen_at DESC LIMIT 1"
 )
 _INSERT_FILE = (
@@ -168,6 +171,7 @@ def record_present(
         row = conn.exec_driver_sql(
             _FIND_BY_IDENTITY, (facts.volume_serial, facts.file_id_128)
         ).first()
+    same_identity = row is not None
     if row is None:
         row = conn.exec_driver_sql(_FIND_BY_PATH, (key,)).first()
 
@@ -194,7 +198,19 @@ def record_present(
             ),
         ).lastrowid
     else:
-        file_id, current_path, current_key, _ = row
+        file_id, current_path, current_key, status, size, modified = row
+        if (same_identity or not has_identity) and _unchanged(
+            facts, key, current_key, status, size, modified
+        ):
+            # Nothing changed: a repeat report (e.g. a rescan that ran while the file
+            # still waited in the gate). Seen again, but no new event (M1.25).
+            conn.exec_driver_sql(
+                "UPDATE files SET last_seen_at = max(last_seen_at, ?) WHERE id = ?",
+                (facts.ts, file_id),
+            )
+            _upsert_origins(conn, file_id, facts.origins)
+            session.expire_all()
+            return int(file_id)
         if current_key != key:
             old_path = current_path  # same file (by identity), new place
             kind = FileEventType.MOVED
@@ -217,7 +233,31 @@ def record_present(
     conn.exec_driver_sql(
         _INSERT_EVENT, (file_id, kind.value, old_path, facts.path, facts.ts, source.value)
     )
-    for o in facts.origins:
+    _upsert_origins(conn, file_id, facts.origins)
+    session.expire_all()  # ORM objects loaded earlier in this batch may be stale now
+    return int(file_id)
+
+
+def _unchanged(
+    facts: FileFacts,
+    key: str,
+    current_key: str,
+    status: str,
+    size: int | None,
+    modified: int | None,
+) -> bool:
+    """Present at the same path with the same size and known modified time."""
+    return (
+        status == FileStatus.PRESENT.value
+        and current_key == key
+        and modified is not None
+        and facts.fs_modified_at == modified
+        and facts.size == size
+    )
+
+
+def _upsert_origins(conn: Connection, file_id: int, origins: Iterable[OriginData]) -> None:
+    for o in origins:
         conn.exec_driver_sql(
             _UPSERT_ORIGIN,
             (
@@ -231,8 +271,6 @@ def record_present(
                 json.dumps(o.raw, ensure_ascii=False, sort_keys=True) if o.raw else None,
             ),
         )
-    session.expire_all()  # ORM objects loaded earlier in this batch may be stale now
-    return int(file_id)
 
 
 def record_moved(session: Session, old_path: str, facts: FileFacts, source: FileEventSource) -> int:

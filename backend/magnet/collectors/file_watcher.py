@@ -26,6 +26,7 @@ exclusions (applied by the sink, M1.21).
 
 from __future__ import annotations
 
+import sys
 import threading
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -296,6 +297,28 @@ class FileEventProcessor:
 
 # ------------------------------------------------------------------ real watcher
 
+
+def _notify_filter() -> dict[str, int]:
+    """Only name, size, write-time and creation changes (Windows).
+
+    watchdog's default also reports last-access, attribute and security changes.
+    With NTFS last-access updates on (this PC), Magnet's own reads of a file (head,
+    Zone.Identifier, EXIF) were reported as edits: at the first real start they
+    caused bursts and rescans that recorded 1,356 baseline files twice (M1.25).
+    """
+    if sys.platform != "win32":  # pragma: no cover
+        return {}
+    from watchdog.observers import winapi as w
+
+    return {
+        "notify_filter": w.FILE_NOTIFY_CHANGE_FILE_NAME
+        | w.FILE_NOTIFY_CHANGE_DIR_NAME
+        | w.FILE_NOTIFY_CHANGE_SIZE
+        | w.FILE_NOTIFY_CHANGE_LAST_WRITE
+        | w.FILE_NOTIFY_CHANGE_CREATION
+    }
+
+
 _KINDS = {
     "created": FileEventKind.CREATED,
     "modified": FileEventKind.MODIFIED,
@@ -353,7 +376,7 @@ class FileWatcher:
         self._roots = [Path(r) for r in roots]
         # watchdog's Windows reader batches events for ``timeout`` before delivering
         # them; its 1 s default delays every arrival time by up to a second (M1.10).
-        self._observer = Observer(timeout=observer_timeout_s)
+        self._observer = Observer(timeout=observer_timeout_s, **_notify_filter())
         self._observer.name = "magnet-file-watcher"
         self._observer.daemon = True
         handler = _Handler()

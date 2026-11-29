@@ -51,9 +51,22 @@ def orm_record_present(
     session: Session, facts: repo.FileFacts, kind: FileEventType, source: FileEventSource
 ) -> int:
     """The ORM version used until M1.24: the reference the SQL version must match."""
-    row = repo._by_identity(session, facts.volume_serial, facts.file_id_128) or repo._by_path(
-        session, facts.path
-    )
+    by_id = repo._by_identity(session, facts.volume_serial, facts.file_id_128)
+    row = by_id or repo._by_path(session, facts.path)
+    has_identity = facts.volume_serial is not None and facts.file_id_128 is not None
+    if (
+        row is not None
+        and (by_id is not None or not has_identity)
+        and row.status is FileStatus.PRESENT
+        and row.path_key == repo.path_key(facts.path)
+        and row.fs_modified_at is not None
+        and row.fs_modified_at == facts.fs_modified_at
+        and row.size == facts.size
+    ):  # M1.25: nothing changed -> seen again, no event
+        row.last_seen_at = max(row.last_seen_at, facts.ts)
+        session.flush()
+        orm_origins(session, row.id, facts.origins)
+        return row.id
     old_path: str | None = None
     if row is None:
         row = FileRow(
