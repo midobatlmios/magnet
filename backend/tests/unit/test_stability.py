@@ -145,6 +145,29 @@ def test_events_while_waiting_merge_into_one(
     assert gate.stats.merged == 5
 
 
+def test_rescan_first_then_watcher_counts_as_live_arrival(
+    gate: StabilityGate, clock: FakeClock, disk: FakeDisk, out: list[FileObservation]
+) -> None:
+    """M1.24: a rescan can reach the gate before the watcher's held event for the same
+    file. The file arrived live: earliest time and the watcher's source win, so it
+    still gets live context (screenshots)."""
+    disk.write("Screenshot 1.png", 5, 1)
+    gate.submit(ob(T0 + SEC, C, "Screenshot 1.png", source="rescan"))
+    gate.submit(ob(T0, C, "Screenshot 1.png"))  # the watcher's, held 1 s longer
+    run(gate, clock, 3)
+    assert [(o.ts, o.source) for o in out] == [(T0, "watcher")]
+
+
+def test_rescan_merged_into_rescan_stays_rescan(
+    gate: StabilityGate, clock: FakeClock, disk: FakeDisk, out: list[FileObservation]
+) -> None:
+    disk.write("a.txt", 5, 1)
+    gate.submit(ob(T0, C, "a.txt", source="startup"))
+    gate.submit(ob(T0 + SEC, M, "a.txt", source="rescan"))
+    run(gate, clock, 3)
+    assert [o.source for o in out] == ["startup"]
+
+
 def test_change_while_waiting_restarts_the_count(
     gate: StabilityGate, clock: FakeClock, disk: FakeDisk, out: list[FileObservation]
 ) -> None:

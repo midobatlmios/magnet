@@ -3,10 +3,36 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.19, M1.21–M1.23 done (M1.20 dropped; M1.20b deferred)
-**Next up:** M1.24 footprint · then the 7-day run (needs the user's go-ahead to start recording for real)
+**Current position:** M0 signed off by the user · M1.1–M1.19, M1.21–M1.24 done (M1.20 dropped; M1.20b deferred)
+**Next up:** decide how the CPU target is read (see M1.24) · then the 7-day run (needs the user's go-ahead to start recording for real)
 
 ---
+
+### 2026-11-29 — M1.24 Footprint check
+- Built:
+  - `core/procstats.py` — CPU time and memory of any process via `GetProcessTimes` / `GetProcessMemoryInfo` (ctypes, no dependency); `cpu_percent` per core and per machine; `power_source()` (AC / battery).
+  - `scripts/footprint.py` — runs the real engine (`python -m magnet run`) as a child process with a temp data dir and a temp watched folder (2,000 seeded files), samples it every second through phases: **startup** (until the backlog is written), **idle** 3 min, **active** 5 min (2 new files/s, a Firefox-style `.part` download every 5 s, edits, deletes, one 300-file burst), **after** 1 min. Also measures create+write+close latency of small files before vs during. Stops the engine with Ctrl+Break and checks the clean stop. `--rescan-s 60` = stress run; `--real-folders` = watch the real known folders (not run yet — needs your OK). Temp folder (including real window titles) deleted afterwards.
+  - `magnet run` stops cleanly on Ctrl+Break (another process's `CTRL_BREAK_EVENT`); before, Windows killed it with no clean stop.
+- **Bugs found by the measurement:**
+  1. **A burst never ended while there was any steady activity in the same top-level folder** (it ended only after 2 s of total silence). Ordinary saving beside a burst (2–3 events/s) kept it alive: in the first run 160 of 300 new files and 17 of 30 downloads were recorded only by a later rescan — up to 15 min late, with the rescan's time and no live context. Fix: while bursting, count events per 2 s window; the burst ends when a window is back to ordinary activity (≤ 10 events = threshold / 5). After the fix 262/300 were live (the rest arrived during the burst itself and are picked up by its rescan, as designed).
+  2. **A rescan reaching the stability gate before the watcher's held event labelled a live arrival as `rescan`** — such a screenshot would have lost its window context (context is only added to live arrivals). Arrival time was already kept (earliest wins). Fix: when events merge in the gate, the watcher's source wins.
+  - With both fixed, the 60 s stress run settles its startup in 30 s (was 536 s) and writes 3,447 file events (was 5,196 — the extra ones were repeated rescan finds).
+- Results (14 logical CPUs, Python 3.12; per core = 100 % is one logical CPU fully busy; machine = what Task Manager shows):
+
+  | run | power | idle CPU core / machine | active CPU core / machine | steady avg core / machine | peak memory (WS) | private |
+  |---|---|---|---|---|---|---|
+  | before fixes, rescan 15 min | AC* | 0.34 % / 0.02 % | 2.8 % / 0.20 % | 3.2 % / 0.23 % | 82 MB | 64 MB |
+  | after fixes, rescan 15 min | battery | 4.6 % / 0.33 % | 4.8 % / 0.34 % | 4.7 % / 0.33 % | 83 MB | 65 MB |
+  | after fixes, stress (rescan 60 s) | battery | 1.2 % / 0.09 % | 6.6 % / 0.47 % | 4.6 % / 0.33 % | 83 MB | 67 MB |
+
+  \*power source not recorded for that run (the script records it from now on); the same work cost several times more CPU-seconds on battery, so per-core figures depend on the power state. A thread-by-thread profile of an idle engine (AC, rescan 15 min) gave 0.7 % of one core in total, the gate tick (0.18 %) and status writes (0.13 %) on top.
+  Startup with 2,000 existing files: 20–30 s at 40–100 % of one core (once per first start / large catch-up). File operations: small-file create+write+close median 1.7 → 2.0 ms, p95 2.3 → 3.1 ms with the engine busy — no noticeable delay. Every run: clean stop, 0 collector errors, 0 writer failures, 0 overflows.
+- **Verdict:** memory **pass** (83 MB vs 150). CPU: **pass** if the target means Task Manager's whole-machine figure (0.33 %, 6× under); **fail** on the strict one-core reading (4.6–4.7 % on battery under a synthetic load far heavier than real use; 0.3–1.2 % idle). The spec doesn't say which — **your call**; the real answer for GATE M1 comes from the 7-day run on real use.
+- Files changed: backend/magnet/core/procstats.py, backend/scripts/footprint.py, backend/magnet/cli.py, backend/magnet/collectors/file_watcher.py, backend/magnet/files/stability.py, backend/tests/unit/test_{procstats,file_watcher,stability}.py, docs/*
+- Tests run: `scripts\check.py` — **560 passed** (12 new: sampler on own and child process, exit detection, CPU maths, summary/verdict; burst ends when activity calms, heavy 50 files/s stream stays one burst; rescan-then-watcher merge counts as live, rescan+startup stays non-live), ruff, mypy, import contracts, coverage ok. Then the three footprint runs above (~10 min each).
+- Gate status: n/a (GATE M1 measures on the 7-day run)
+- Known limits: synthetic load only — the real-folder run (`--real-folders`, real Desktop/Downloads catch-up) waits for your OK. Rescans and hashing don't yet pause during heavy user activity (spec §2.8); rescans run at background priority only.
+- Next: your decision on the CPU reading; then M1.25 / the 7-day run.
 
 ### 2026-11-29 — M1.23 `magnet status`
 - Built:

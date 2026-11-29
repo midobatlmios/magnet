@@ -79,6 +79,8 @@ class _Bucket:
     burst_first_ts: int = 0
     burst_root: str = ""
     last_event: int = 0
+    # While bursting: events in the last *finished* window (None until one finishes).
+    prev_window_count: int | None = None
 
 
 @dataclass(slots=True)
@@ -103,6 +105,7 @@ class FileEventProcessor:
         *,
         skip_dirs: Iterable[str] = DEFAULT_SKIP_DIRS,
         burst_threshold: int = 50,
+        burst_end_threshold: int | None = None,
         window_ms: int = 2_000,
         request_rescan: RescanRequest | None = None,
     ) -> None:
@@ -111,6 +114,13 @@ class FileEventProcessor:
         self._clock = clock
         self._skip = frozenset(s.casefold() for s in skip_dirs)
         self._threshold = burst_threshold
+        # A burst ends when a whole window is back to ordinary activity, not only on
+        # complete silence: otherwise steady saving next to the burst (2-3 events a
+        # second) kept it alive for ever and every file waited for a rescan, losing
+        # its live arrival context (found by the M1.24 footprint run).
+        self._end_threshold = (
+            burst_end_threshold if burst_end_threshold is not None else burst_threshold // 5
+        )
         self._window = window_ms
         self._request_rescan = request_rescan
         self._lock = threading.Lock()
@@ -188,6 +198,10 @@ class FileEventProcessor:
             b = self._buckets.setdefault(subtree, _Bucket(window_start=obs.ts))
             b.last_event = obs.ts
             if b.bursting:
+                if obs.ts - b.window_start >= self._window:
+                    b.prev_window_count = b.count_in_window
+                    b.window_start, b.count_in_window = obs.ts, 0
+                b.count_in_window += 1
                 b.burst_count += 1
                 return
             if obs.ts - b.window_start >= self._window:
@@ -213,7 +227,12 @@ class FileEventProcessor:
         with self._lock:
             for subtree, b in list(self._buckets.items()):
                 if b.bursting:
-                    if now - b.last_event >= self._window:
+                    window_done = now - b.window_start >= self._window
+                    calmed = (window_done and b.count_in_window <= self._end_threshold) or (
+                        b.prev_window_count is not None
+                        and b.prev_window_count <= self._end_threshold
+                    )
+                    if now - b.last_event >= self._window or calmed:
                         ready.append(self._burst_obs(subtree, b))
                         rescans.append(subtree)
                         log.info("file burst ended", extra={"events": b.burst_count})

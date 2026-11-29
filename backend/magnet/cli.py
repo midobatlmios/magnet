@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import threading
 from collections.abc import Sequence
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -73,17 +74,30 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _run(settings: Settings, out: TextIO) -> int:
-    import threading
-
     from magnet.core.logging import setup_logging
     from magnet.engine.engine import MagnetEngine
 
     setup_logging(settings)
     engine = MagnetEngine(settings)
+    stop = threading.Event()
+    _stop_on_break(stop)
     print(f"Magnet engine starting (data: {settings.data_dir}). Press Ctrl+C to stop.", file=out)
-    engine.run_until(threading.Event())
+    engine.run_until(stop)
     print("Magnet engine stopped.", file=out)
     return EXIT_OK
+
+
+def _stop_on_break(stop: threading.Event) -> None:
+    """Ctrl+Break (another process's CTRL_BREAK_EVENT) stops the engine cleanly.
+
+    Without a handler Windows ends the process at once — no clean-stop marker, lock
+    file left behind. Used by scripts/footprint.py and, later, the launcher (D7).
+    """
+    import signal
+
+    sigbreak = getattr(signal, "SIGBREAK", None)
+    if sigbreak is not None:
+        signal.signal(sigbreak, lambda *_: stop.set())
 
 
 _DURATION = re.compile(r"(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?")

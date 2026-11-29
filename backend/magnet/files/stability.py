@@ -44,6 +44,8 @@ from magnet.core.observations import FileEventKind, FileObservation
 
 log = get_logger(__name__)
 
+WATCHER = "watcher"  # FileObservation.source of live change notifications
+
 Emit = Callable[[FileObservation], object]
 Stat = Callable[[str], tuple[int, int] | None]  # (size, mtime_ns) or None if missing
 IsPending = Callable[[str], bool]
@@ -178,6 +180,10 @@ class StabilityGate:
                 kind=merged_kind,
                 ts=min(first.ts, obs.ts),
                 temp_path=first.temp_path or obs.temp_path,
+                # A rescan can reach the gate before the watcher's own (held) event
+                # for the same file; the file still arrived live, and live arrivals
+                # get live context (screenshots) — so the watcher's source wins.
+                source=WATCHER if WATCHER in (first.source, obs.source) else first.source,
             )
             waiting.stable_count, waiting.last_stat = 0, None  # it changed: start over
             return []

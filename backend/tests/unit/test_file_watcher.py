@@ -195,6 +195,42 @@ def test_500_file_burst_collapses_to_one_observation(
     assert rescans == [p("project")] and len(out) == 1
 
 
+def test_burst_ends_when_activity_calms_down_not_only_when_silent(
+    proc: FileEventProcessor, clock: FakeClock, out: list[FileObservation], rescans: list[str]
+) -> None:
+    """Found by the M1.24 footprint run: steady saving beside a burst kept it alive."""
+    for i in range(300):  # an archive extracted into the project
+        proc.handle(C, p("project", "assets", f"f{i}.js"))
+    calm_files: list[str] = []
+    for i in range(20):  # then the user keeps working there: 2 saves a second
+        clock.advance(500)
+        path = p("project", f"note-{i}.md")
+        calm_files.append(path)
+        proc.handle(C, path)
+        proc.flush()
+    settle(proc, clock)
+    assert [o.kind for o in out].count(B) == 1
+    assert rescans == [p("project")]  # rescan picks up what arrived during the burst
+    live = [o.path for o in out if o.kind is C]
+    # Ended within about two windows; everything after is recorded live, on time.
+    assert live == calm_files[len(calm_files) - len(live) :] and len(live) >= 12
+    first_live = next(o for o in out if o.kind is C)
+    assert first_live.ts <= T0 + 3 * WINDOW
+
+
+def test_heavy_continuous_stream_stays_one_burst(
+    proc: FileEventProcessor, clock: FakeClock, out: list[FileObservation], rescans: list[str]
+) -> None:
+    for i in range(1000):  # a build writing 50 files a second for 20 s
+        proc.handle(C, p("project", "renders", f"o{i}.png"))
+        clock.advance(20)
+        if i % 10 == 0:
+            proc.flush()
+    assert out == [] and rescans == []
+    settle(proc, clock)
+    assert [(o.kind, o.count) for o in out] == [(B, 1000)] and rescans == [p("project")]
+
+
 def test_burst_in_one_subtree_does_not_hide_others(
     proc: FileEventProcessor, clock: FakeClock, out: list[FileObservation]
 ) -> None:
