@@ -4,7 +4,7 @@ One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
 **Current position:** M0 signed off by the user · M1.1–M1.19, M1.21–M1.24 done (M1.20 dropped; M1.20b deferred)
-**Next up:** decide how the CPU target is read (see M1.24) · then the 7-day run (needs the user's go-ahead to start recording for real)
+**Next up:** CPU reduction to meet the strict target (D18) · then the 7-day run (needs the user's go-ahead to start recording for real)
 
 ---
 

@@ -10,12 +10,18 @@ Every function here runs inside a write-queue command (one transaction). Rules:
 - Records are never deleted (spec §5.4): a deleted file becomes ``missing``.
 - ``file_events`` is append-only; ``file_origins`` keeps one row per source and
   is refreshed when a source is read again.
+
+``record_present`` — run for every created or modified file — uses plain SQL on
+the session's connection (same transaction) instead of ORM objects: the ORM cost
+~4.8 ms of CPU per file against ~0.6 ms of SQLite work, which alone broke the
+CPU target under load (M1.24, architecture D18). Afterwards the session's loaded
+objects are expired, so an ORM command later in the same batch reads fresh rows.
+The rarer commands (moves, deletes) stay on the ORM.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 
@@ -26,10 +32,10 @@ from magnet.database.models import (
     FileEventRow,
     FileEventSource,
     FileEventType,
-    FileOriginRow,
     FileRow,
     FileStatus,
     OriginSource,
+    new_public_id,
 )
 
 
@@ -105,69 +111,128 @@ def _event(
     )
 
 
-def _origins(session: Session, file_id: int, origins: Iterable[OriginData]) -> None:
-    for o in origins:
-        row = session.scalars(
-            select(FileOriginRow).where(
-                FileOriginRow.file_id == file_id, FileOriginRow.source == o.source
-            )
-        ).first()
-        if row is None:
-            row = FileOriginRow(file_id=file_id, source=o.source)
-            session.add(row)
-        row.zone_id = o.zone_id
-        row.host_url = o.host_url
-        row.referrer_url = o.referrer_url
-        row.tab_url = o.tab_url
-        row.download_started_at = o.download_started_at
-        row.raw_json = json.dumps(o.raw, ensure_ascii=False, sort_keys=True) if o.raw else None
-
-
 def _set_path(row: FileRow, path: str) -> None:
     row.current_path = path
     row.path_key = path_key(path)
 
 
+_FIND_BY_IDENTITY = (
+    "SELECT id, current_path, path_key, last_seen_at FROM files "
+    "WHERE volume_serial = ? AND file_id_128 = ? LIMIT 1"
+)
+_FIND_BY_PATH = (
+    "SELECT id, current_path, path_key, last_seen_at FROM files WHERE path_key = ? "
+    "ORDER BY status != 'present', last_seen_at DESC LIMIT 1"
+)
+_INSERT_FILE = (
+    "INSERT INTO files (public_id, volume_serial, file_id_128, original_name, current_path, "
+    "path_key, size, file_type, fs_created_at, fs_modified_at, exif_capture_at, "
+    "first_seen_at, last_seen_at, status, in_project_path, arrived_while_not_running, "
+    "baseline) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'present', 0, ?, ?)"
+)
+_UPDATE_FILE = (
+    "UPDATE files SET current_path = ?, path_key = ?, last_seen_at = max(last_seen_at, ?), "
+    "volume_serial = coalesce(?, volume_serial), file_id_128 = coalesce(?, file_id_128), "
+    "status = 'present', size = ?, file_type = ?, fs_created_at = ?, fs_modified_at = ?, "
+    "exif_capture_at = coalesce(?, exif_capture_at) WHERE id = ?"
+)
+_INSERT_EVENT = (
+    "INSERT INTO file_events (file_id, event_type, old_path, new_path, ts, source) "
+    "VALUES (?, ?, ?, ?, ?, ?)"
+)
+_UPSERT_ORIGIN = (
+    "INSERT INTO file_origins (file_id, source, zone_id, host_url, referrer_url, tab_url, "
+    "download_started_at, raw_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+    "ON CONFLICT (file_id, source) DO UPDATE SET zone_id = excluded.zone_id, "
+    "host_url = excluded.host_url, referrer_url = excluded.referrer_url, "
+    "tab_url = excluded.tab_url, download_started_at = excluded.download_started_at, "
+    "raw_json = excluded.raw_json"
+)
+
+
 def record_present(
     session: Session, facts: FileFacts, kind: FileEventType, source: FileEventSource
 ) -> int:
-    """Create or update the record for a file that exists now. Returns its id."""
-    row = _by_identity(session, facts.volume_serial, facts.file_id_128) or _by_path(
-        session, facts.path
-    )
+    """Create or update the record for a file that exists now. Returns its id.
+
+    Same rules as before (identity first, then path; a known identity at a new path
+    is a move; a replace-save takes the new identity), in plain SQL — see the module
+    docstring.
+    """
+    session.flush()  # earlier ORM changes in this transaction must be visible to SQL
+    conn = session.connection()
+    key = path_key(facts.path)
+    has_identity = facts.volume_serial is not None and facts.file_id_128 is not None
+    row = None
+    if has_identity:
+        row = conn.exec_driver_sql(
+            _FIND_BY_IDENTITY, (facts.volume_serial, facts.file_id_128)
+        ).first()
+    if row is None:
+        row = conn.exec_driver_sql(_FIND_BY_PATH, (key,)).first()
+
     old_path: str | None = None
     if row is None:
-        row = FileRow(
-            original_name=PureWindowsPath(facts.path).name,
-            first_seen_at=facts.ts,
-            last_seen_at=facts.ts,
-            arrived_while_not_running=facts.arrived_while_not_running,
-            baseline=facts.baseline,
-            volume_serial=facts.volume_serial,
-            file_id_128=facts.file_id_128,
-        )
-        _set_path(row, facts.path)
-        session.add(row)
+        file_id = conn.exec_driver_sql(
+            _INSERT_FILE,
+            (
+                new_public_id(),
+                facts.volume_serial,
+                facts.file_id_128,
+                PureWindowsPath(facts.path).name,
+                facts.path,
+                key,
+                facts.size,
+                facts.file_type,
+                facts.fs_created_at,
+                facts.fs_modified_at,
+                facts.exif_capture_at,
+                facts.ts,
+                facts.ts,
+                facts.arrived_while_not_running,
+                facts.baseline,
+            ),
+        ).lastrowid
     else:
-        if row.path_key != path_key(facts.path):
-            old_path = row.current_path  # same file (by identity), new place
+        file_id, current_path, current_key, _ = row
+        if current_key != key:
+            old_path = current_path  # same file (by identity), new place
             kind = FileEventType.MOVED
-        _set_path(row, facts.path)
-        row.last_seen_at = max(row.last_seen_at, facts.ts)
-        if facts.volume_serial is not None and facts.file_id_128 is not None:
-            # A replace-save gives the path a new identity; follow it.
-            row.volume_serial, row.file_id_128 = facts.volume_serial, facts.file_id_128
-    row.status = FileStatus.PRESENT
-    row.size = facts.size
-    row.file_type = facts.file_type
-    row.fs_created_at = facts.fs_created_at
-    row.fs_modified_at = facts.fs_modified_at
-    if facts.exif_capture_at is not None:
-        row.exif_capture_at = facts.exif_capture_at
-    session.flush()
-    _event(session, row.id, kind, facts.ts, source, old_path=old_path, new_path=facts.path)
-    _origins(session, row.id, facts.origins)
-    return row.id
+        conn.exec_driver_sql(
+            _UPDATE_FILE,
+            (
+                facts.path,
+                key,
+                facts.ts,
+                facts.volume_serial if has_identity else None,
+                facts.file_id_128 if has_identity else None,
+                facts.size,
+                facts.file_type,
+                facts.fs_created_at,
+                facts.fs_modified_at,
+                facts.exif_capture_at,
+                file_id,
+            ),
+        )
+    conn.exec_driver_sql(
+        _INSERT_EVENT, (file_id, kind.value, old_path, facts.path, facts.ts, source.value)
+    )
+    for o in facts.origins:
+        conn.exec_driver_sql(
+            _UPSERT_ORIGIN,
+            (
+                file_id,
+                o.source.value,
+                o.zone_id,
+                o.host_url,
+                o.referrer_url,
+                o.tab_url,
+                o.download_started_at,
+                json.dumps(o.raw, ensure_ascii=False, sort_keys=True) if o.raw else None,
+            ),
+        )
+    session.expire_all()  # ORM objects loaded earlier in this batch may be stale now
+    return int(file_id)
 
 
 def record_moved(session: Session, old_path: str, facts: FileFacts, source: FileEventSource) -> int:
