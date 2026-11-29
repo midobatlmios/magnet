@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import itertools
 import json
 import os
 import random
@@ -126,13 +127,22 @@ def summarise(samples: list[tuple[str, ProcSample]], cpus: int) -> dict[str, Any
         a = samples[start_idx - 1][1] if start_idx > 0 else steady[0]
         out["steady_cpu_core_pct"] = round(cpu_percent(a, steady[-1]), 3)
         out["steady_cpu_machine_pct"] = round(cpu_percent(a, steady[-1], cpus=cpus), 3)
+    walls = [s.wall_s for _, s in samples]
+    # Samples are 1 s apart; a long gap means the machine slept or the sampler was
+    # starved, and the idle time would water the CPU average down: run not valid.
+    gaps = (b - a for a, b in itertools.pairwise(walls))
+    out["max_sample_gap_s"] = round(max(gaps, default=0.0), 1)
     out["peak_working_set_mb"] = round(max(s.peak_working_set for _, s in samples) / MB, 1)
     out["max_private_mb"] = round(max(s.private for _, s in samples) / MB, 1)
     return out
 
 
+MAX_GAP_S = 10.0
+
+
 def verdict(summary: dict[str, Any]) -> dict[str, bool]:
     return {
+        "valid": summary.get("max_sample_gap_s", 0.0) <= MAX_GAP_S,
         "cpu": summary.get("steady_cpu_core_pct", 1e9) < CPU_TARGET_PCT,
         "memory": summary["peak_working_set_mb"] < MEM_TARGET_MB,
     }
@@ -407,8 +417,13 @@ def main(argv: list[str] | None = None) -> int:
         args.out.write_text(text + "\n", encoding="utf-8")
     print(text)
     v = result["verdict"]
-    print(f"\nCPU {'PASS' if v['cpu'] else 'FAIL'} · memory {'PASS' if v['memory'] else 'FAIL'}")
-    return 0 if all(v.values()) else 1
+    if not v["valid"]:
+        gap = result["summary"]["max_sample_gap_s"]
+        print(f"\nRUN NOT VALID: samples {gap} s apart (machine slept?)")
+        return 2
+    cpu, mem = ("PASS" if v[k] else "FAIL" for k in ("cpu", "memory"))
+    print(f"\nCPU {cpu} - memory {mem}")
+    return 0 if v["cpu"] and v["memory"] else 1
 
 
 if __name__ == "__main__":

@@ -8,6 +8,13 @@ Never claim a feature works without a test that shows it.
 
 ---
 
+### 2026-11-29 — M1.24 follow-up: strict CPU target (D18)
+- User decision: CPU target = **< 2 % of one logical CPU** (D18).
+- Built: `record_present` in plain SQL (ORM was ~4.8 ms CPU per file vs ~0.6 ms SQLite work); property test against the old ORM version (random histories, out-of-order times, mixed batches; a deliberately broken `exif` update was caught). `footprint.py` now marks a run **not valid** when samples are > 10 s apart (the laptop slept during one run, which made it look like a pass at 1.4 %).
+- Result (short run: idle 1 min, active 2.5 min, after 0.5 min; battery; valid): idle **0.6 %**, active **5.3 %**, steady average **3.8 % → still FAIL**; memory 82 MB pass. The synthetic active load is ~8 file events/s sustained, far above normal use.
+- Tests: 533 unit tests pass, ruff + mypy clean (full check incl. integration not re-run after the SQL change).
+- Next: user to choose — keep cutting per-file CPU (file-head read, identity, Zone stream, watcher), or judge on a realistic load / the 7-day run.
+
 ### 2026-11-29 — M1.24 Footprint check
 - Built:
   - `core/procstats.py` — CPU time and memory of any process via `GetProcessTimes` / `GetProcessMemoryInfo` (ctypes, no dependency); `cpu_percent` per core and per machine; `power_source()` (AC / battery).

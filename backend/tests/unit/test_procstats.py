@@ -104,13 +104,14 @@ def test_summarise_phases_and_steady_average() -> None:
     assert ph["active"]["cpu_machine_pct"] == pytest.approx(1.5)
     assert out["steady_cpu_core_pct"] == pytest.approx(2.0)  # 0.8 s over 40 s, startup excluded
     assert out["peak_working_set_mb"] == 90.0 and out["max_private_mb"] == 55.0
-    assert fp.verdict(out) == {"cpu": False, "memory": True}  # 2.0 is not < 2.0
+    assert out["max_sample_gap_s"] == 10.0
+    assert fp.verdict(out) == {"valid": True, "cpu": False, "memory": True}  # 2.0 is not < 2.0
 
 
 def test_verdict_thresholds() -> None:
     fp = load_script()
-    assert fp.verdict({"steady_cpu_core_pct": 1.9, "peak_working_set_mb": 149.9}) == {
-        "cpu": True,
-        "memory": True,
-    }
-    assert fp.verdict({"peak_working_set_mb": 151}) == {"cpu": False, "memory": False}
+    ok = {"steady_cpu_core_pct": 1.9, "peak_working_set_mb": 149.9, "max_sample_gap_s": 1.0}
+    assert fp.verdict(ok) == {"valid": True, "cpu": True, "memory": True}
+    assert fp.verdict({**ok, "max_sample_gap_s": 300.0})["valid"] is False  # machine slept
+    bad = {"peak_working_set_mb": 151}
+    assert fp.verdict(bad) == {"valid": True, "cpu": False, "memory": False}
