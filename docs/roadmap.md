@@ -129,7 +129,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 - [x] **M1.24 Footprint check** — CPU < 2% avg, memory < 150 MB (spec §2.8).
   Done when: measurement script and result recorded in progress.md.
 - [ ] **M1.25 Gate measurements** — during the 7-day run also report: share of new downloads with / without `HostUrl` and `ReferrerUrl` (decides M1.20b); whether reading streams / first bytes changing "Date accessed" matters (decide for M6, see progress M1.16).
-- [ ] **🚪 GATE M1** — 7 days continuous on the real machine; no file missed vs. full rescan; excluded apps never stored; clean restart recovery; CPU/memory within targets.
+- [ ] **🚪 GATE M1** — 7 days continuous on the real machine; no file missed vs. full rescan; excluded apps never stored; clean restart recovery; CPU / memory within targets — CPU < 2 % of one core averaged over the real run (D18; record power source).
 
 ---
 

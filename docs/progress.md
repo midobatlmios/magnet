@@ -4,7 +4,7 @@ One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
 **Current position:** M0 signed off by the user · M1.1–M1.19, M1.21–M1.24 done (M1.20 dropped; M1.20b deferred)
-**Next up:** CPU reduction to meet the strict target (D18) · then the 7-day run (needs the user's go-ahead to start recording for real)
+**Next up:** CPU judged on the 7-day run (D18, user decision 2026-11-29) · then the 7-day run (needs the user's go-ahead to start recording for real)
 
 ---
 
@@ -13,7 +13,8 @@ Never claim a feature works without a test that shows it.
 - Built: `record_present` in plain SQL (ORM was ~4.8 ms CPU per file vs ~0.6 ms SQLite work); property test against the old ORM version (random histories, out-of-order times, mixed batches; a deliberately broken `exif` update was caught). `footprint.py` now marks a run **not valid** when samples are > 10 s apart (the laptop slept during one run, which made it look like a pass at 1.4 %).
 - Result (short run: idle 1 min, active 2.5 min, after 0.5 min; battery; valid): idle **0.6 %**, active **5.3 %**, steady average **3.8 % → still FAIL**; memory 82 MB pass. The synthetic active load is ~8 file events/s sustained, far above normal use.
 - Tests: 533 unit tests pass, ruff + mypy clean (full check incl. integration not re-run after the SQL change).
-- Next: user to choose — keep cutting per-file CPU (file-head read, identity, Zone stream, watcher), or judge on a realistic load / the 7-day run.
+- Decision (user): **judge the CPU target on the 7-day run** (GATE M1); the synthetic run stays as a regression check. If the real run fails, cut per-file CPU then (file-head read, identity, Zone stream, watcher).
+- Next: M1.25 / the 7-day run.
 
 ### 2026-11-29 — M1.24 Footprint check
 - Built:
