@@ -45,6 +45,7 @@ def t() -> DownloadTracker:
         ("Unconfirmed 512345.crdownload", True),
         ("setup.exe.partial", True),
         ("x.download", True),
+        ("movie.mkv.fdmdownload", True),
         ("~WRL0001.tmp", True),
         ("report.pdf", False),
         ("part.txt", False),

@@ -28,6 +28,25 @@ class ContextEvent(StrEnum):
     ENGINE_STOP = "engine_stop"
 
 
+class OriginSource(StrEnum):
+    """Where a file-origin fact was read (spec §5.5)."""
+
+    ZONE_IDENTIFIER = "zone_identifier"
+    BROWSER_HISTORY = "browser_history"
+    RECENT_ITEMS = "recent_items"
+    SCREENSHOT = "screenshot"
+
+
+class AliasKind(StrEnum):
+    """What a project alias is (spec §9)."""
+
+    NAME = "name"
+    ABBREVIATION = "abbreviation"
+    DOMAIN = "domain"
+    REMOTE_URL = "remote_url"
+    TOKEN = "token"  # noqa: S105 - a word found in titles or file names, not a secret
+
+
 @dataclass(frozen=True, slots=True)
 class WindowObservation:
     """One context fact as a collector saw it — before privacy filtering."""

@@ -36,7 +36,10 @@ from magnet.core.observations import FileEventKind, FileObservation
 
 log = get_logger(__name__)
 
-TEMP_SUFFIXES = frozenset({".crdownload", ".part", ".tmp", ".partial", ".download"})
+TEMP_SUFFIXES = frozenset(
+    # .fdmdownload: Free Download Manager
+    {".crdownload", ".part", ".tmp", ".partial", ".download", ".fdmdownload"}
+)
 
 
 def _key(path: str) -> str:

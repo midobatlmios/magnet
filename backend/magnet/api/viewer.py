@@ -365,7 +365,8 @@ class Pages:
             (
                 "Restarts recover cleanly",
                 f"{runs['starts']} starts, {runs['clean_stops']} clean stops, "
-                f"{runs['crashes']} crashes",
+                f"{runs['windows_shutdowns']} ended by Windows, {runs['crashes']} crashes, "
+                f"{runs['failed_starts']} failed starts",
                 "<span class='muted'>review</span>",
             ),
             (

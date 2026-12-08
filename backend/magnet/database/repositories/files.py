@@ -131,7 +131,10 @@ _INSERT_FILE = (
     "INSERT INTO files (public_id, volume_serial, file_id_128, original_name, current_path, "
     "path_key, size, file_type, fs_created_at, fs_modified_at, exif_capture_at, "
     "first_seen_at, last_seen_at, status, in_project_path, arrived_while_not_running, "
-    "baseline) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'present', 0, ?, ?)"
+    "baseline) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'present', "
+    # D1a: inside a registered project folder at arrival (the table has a few rows)
+    "(SELECT EXISTS (SELECT 1 FROM project_paths AS p "
+    "WHERE substr(?, 1, length(p.path_key) + 1) = p.path_key || '\\')), ?, ?)"
 )
 _UPDATE_FILE = (
     "UPDATE files SET current_path = ?, path_key = ?, last_seen_at = max(last_seen_at, ?), "
@@ -193,6 +196,7 @@ def record_present(
                 facts.exif_capture_at,
                 facts.ts,
                 facts.ts,
+                key,
                 facts.arrived_while_not_running,
                 facts.baseline,
             ),
@@ -298,6 +302,33 @@ def record_deleted(session: Session, path: str, ts: int, source: FileEventSource
     session.flush()
     _event(session, row.id, FileEventType.DELETED, ts, source, old_path=path)
     return row.id
+
+
+def refresh_in_project_path(session: Session) -> int:
+    """Recompute ``in_project_path`` for every file after project folders changed.
+
+    Judged on the path where the file **arrived** (its first event), like the insert
+    above: a file moved into a project later did not arrive there. Returns how many
+    files changed.
+    """
+    session.flush()
+    conn = session.connection()
+    prefixes = tuple(
+        key + "\\" for (key,) in conn.exec_driver_sql("SELECT path_key FROM project_paths")
+    )
+    rows = conn.exec_driver_sql(
+        "SELECT f.id, f.in_project_path, coalesce((SELECT e.new_path FROM file_events AS e "
+        "WHERE e.file_id = f.id ORDER BY e.id LIMIT 1), f.current_path) FROM files AS f"
+    ).all()
+    changes = [
+        (inside, file_id)
+        for file_id, old, arrival in rows
+        if (inside := path_key(arrival).startswith(prefixes)) != bool(old)
+    ]
+    if changes:
+        conn.exec_driver_sql("UPDATE files SET in_project_path = ? WHERE id = ?", changes)
+        session.expire_all()
+    return len(changes)
 
 
 def present_under(session: Session, folder: str) -> dict[str, tuple[int, int]]:

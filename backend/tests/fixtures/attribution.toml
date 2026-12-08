@@ -1,0 +1,461 @@
+# Invented files for testing attribution (spec 11.3 "Guard", roadmap M2.5).
+#
+# Nothing here comes from a real recording: never copy a real name, path, title or URL into
+# this file. The user is "sam"; web addresses end in .example, or belong to github.com/sam-dev.
+#
+# expect = "auto"    clear: the engine should assign it to `project`
+#          "inbox"   ambiguous: assigning it is a mistake, even if the guess is right (GATE M3)
+#          "either"  asking is fine, but if the engine assigns it, it has to be `project`
+# project            the true project; leave it out when the file belongs to none
+#
+# windows            what was in front, `ago` seconds before the arrival, oldest first
+#                    (event = "foreground" when left out)
+# activity           other files changed before the arrival
+# origins.window     screenshots only: the window that was captured
+
+# ------------------------------------------------------------------ projects
+
+[[projects]]
+name = "Harbor Booking"
+paths = ['C:\Users\sam\Desktop\harbor-booking']
+aliases = ["https://github.com/sam-dev/harbor-booking", "harborbooking.example"]
+
+[[projects]]  # its name is an ordinary word
+name = "Atlas"
+paths = ['C:\Users\sam\Desktop\atlas', 'C:\Users\sam\Desktop\atlas-design']
+aliases = ["https://github.com/sam-dev/atlas"]
+
+[[projects]]  # accents, and the same client as the next one
+name = "Café Noé"
+paths = ['C:\Users\sam\Desktop\Café Noé']
+aliases = ["cafenoe.example", "Noé Group"]
+
+[[projects]]
+name = "Catering App"
+paths = ['C:\Users\sam\Desktop\catering-app']
+aliases = ["Noé Group"]
+
+[[projects]]  # no web address, documents only
+name = "Thesis"
+paths = ['C:\Users\sam\Desktop\thesis']
+
+# ------------------------------------------------------------------ clear
+
+[[cases]]
+name = "vscode-in-front"
+why = "The folder name in the VS Code title belongs to one project only."
+project = "Harbor Booking"
+expect = "auto"
+path = 'C:\Users\sam\Desktop\export.csv'
+windows = [
+    { ago = 400, app = "Code.exe", title = "server.py - harbor-booking - Visual Studio Code" },
+    { ago = 20, app = "Code.exe", title = "export.py - harbor-booking - Visual Studio Code" },
+]
+
+[[cases]]
+name = "vscode-accents"
+why = "Same, with accents in the folder name."
+project = "Café Noé"
+expect = "auto"
+path = 'C:\Users\sam\Downloads\menu.json'
+windows = [{ ago = 90, app = "Code.exe", title = "index.html - Café Noé - Visual Studio Code" }]
+
+[[cases]]
+name = "vscode-second-folder"
+why = "The project's second folder counts as much as its main one."
+project = "Atlas"
+expect = "auto"
+path = 'C:\Users\sam\Downloads\icons.svg'
+windows = [{ ago = 30, app = "Code.exe", title = "theme.css - atlas-design - Visual Studio Code" }]
+
+[[cases]]
+name = "terminal-path"
+why = "The terminal title shows a path inside the project."
+project = "Atlas"
+expect = "auto"
+path = 'C:\Users\sam\Desktop\tiles.zip'
+windows = [{ ago = 15, app = "WindowsTerminal.exe", title = 'C:\Users\sam\Desktop\atlas\tools' }]
+
+[[cases]]
+name = "explorer-full-path"
+why = "File Explorer shows the full path of a project folder."
+project = "Thesis"
+expect = "auto"
+path = 'C:\Users\sam\Desktop\scan.pdf'
+windows = [
+    { ago = 12, app = "explorer.exe", title = 'C:\Users\sam\Desktop\thesis\sources - File Explorer' },
+]
+
+[[cases]]
+name = "download-from-project-site"
+why = "The download address is the project's own domain (a subdomain of it)."
+project = "Harbor Booking"
+expect = "auto"
+path = 'C:\Users\sam\Downloads\bookings-march.xlsx'
+windows = [{ ago = 60, app = "firefox.exe", title = "Reports — Mozilla Firefox" }]
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "https://admin.harborbooking.example/reports/march.xlsx"
+referrer_url = "https://admin.harborbooking.example/reports"
+
+[[cases]]
+name = "release-through-other-host"
+why = "GitHub serves files from another host; only the referrer names the repository."
+project = "Atlas"
+expect = "auto"
+path = 'C:\Users\sam\Downloads\build-1.4.zip'
+windows = [{ ago = 45, app = "firefox.exe", title = "Releases · sam-dev/atlas — Mozilla Firefox" }]
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "https://files.cdn.example/a81f/build-1.4.zip"
+referrer_url = "https://github.com/sam-dev/atlas/releases"
+
+[[cases]]
+name = "screenshot-of-project"
+why = "The captured window counts, not the Snipping Tool that is in front afterwards."
+project = "Harbor Booking"
+expect = "auto"
+path = 'C:\Users\sam\Pictures\Screenshots\Screenshot 2026-03-02 101500.png'
+windows = [
+    { ago = 120, app = "Code.exe", title = "calendar.ts - harbor-booking - Visual Studio Code" },
+    { ago = 4, app = "SnippingTool.exe", title = "Snipping Tool Overlay" },
+]
+[[cases.origins]]
+source = "screenshot"
+window = { ago = 120, app = "Code.exe", title = "calendar.ts - harbor-booking - Visual Studio Code" }
+
+[[cases]]
+name = "learned-domain-and-window"
+why = "Many earlier answers for this site, and the project is in front as well."
+project = "Café Noé"
+expect = "auto"
+path = 'C:\Users\sam\Downloads\terrace.jpg'
+windows = [{ ago = 25, app = "Code.exe", title = "gallery.html - Café Noé - Visual Studio Code" }]
+learned = [{ kind = "domain", value = "photos.example", project = "Café Noé", agree = 8 }]
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "https://photos.example/d/terrace.jpg"
+
+[[cases]]
+name = "saved-inside-other-project"
+why = "Saved inside a project folder: that decides, whatever is in front."
+project = "Atlas"
+expect = "auto"
+path = 'C:\Users\sam\Desktop\atlas\data\rivers.geojson'
+windows = [{ ago = 30, app = "Code.exe", title = "server.py - harbor-booking - Visual Studio Code" }]
+
+[[cases]]
+name = "saved-inside-no-context"
+why = "Found by a rescan, but it lies inside a project folder."
+project = "Thesis"
+expect = "auto"
+path = 'C:\Users\sam\Desktop\Thesis\sources\article.pdf'
+live = false
+
+# ------------------------------------------------------------------ ambiguous: two projects
+
+[[cases]]
+name = "switched-seconds-ago"
+why = "Two projects were in front within the last 30 seconds."
+project = "Harbor Booking"
+expect = "inbox"
+path = 'C:\Users\sam\Downloads\data.json'
+windows = [
+    { ago = 300, app = "Code.exe", title = "server.py - harbor-booking - Visual Studio Code" },
+    { ago = 5, app = "Code.exe", title = "map.ts - atlas - Visual Studio Code" },
+]
+
+[[cases]]
+name = "two-projects-then-browser"
+why = "Both projects were active minutes ago; the browser says nothing."
+project = "Atlas"
+expect = "inbox"
+path = 'C:\Users\sam\Downloads\archive.zip'
+windows = [
+    { ago = 500, app = "Code.exe", title = "map.ts - atlas - Visual Studio Code" },
+    { ago = 260, app = "Code.exe", title = "server.py - harbor-booking - Visual Studio Code" },
+    { ago = 180, app = "Code.exe", title = "map.ts - atlas - Visual Studio Code" },
+    { ago = 100, app = "firefox.exe", title = "Free archive download — Mozilla Firefox" },
+]
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "https://cdn.example/archive.zip"
+
+[[cases]]
+name = "client-with-two-projects"
+why = "The client's name belongs to two projects."
+project = "Catering App"
+expect = "inbox"
+path = 'C:\Users\sam\Downloads\Noé Group - brief.pdf'
+windows = [{ ago = 50, app = "firefox.exe", title = "Noé Group: new brief - Mail — Mozilla Firefox" }]
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "https://mail.example/attachment/12"
+
+[[cases]]
+name = "same-subfolder-in-two-projects"
+why = "VS Code was opened on a subfolder called 'backend', and two projects have one."
+project = "Catering App"
+expect = "inbox"
+path = 'C:\Users\sam\Downloads\schema.sql'
+windows = [{ ago = 60, app = "Code.exe", title = "models.py - backend - Visual Studio Code" }]
+activity = [
+    { ago = 700, path = 'C:\Users\sam\Desktop\harbor-booking\backend\models.py' },
+    { ago = 650, path = 'C:\Users\sam\Desktop\catering-app\backend\models.py' },
+]
+
+[[cases]]
+name = "learned-disagrees"
+why = "Earlier answers for this site are split between two projects."
+project = "Atlas"
+expect = "inbox"
+path = 'C:\Users\sam\Downloads\photo-221.jpg'
+windows = [{ ago = 40, app = "firefox.exe", title = "Photo 221 — Mozilla Firefox" }]
+learned = [
+    { kind = "domain", value = "photos.example", project = "Atlas", agree = 4, disagree = 4 },
+    { kind = "domain", value = "photos.example", project = "Café Noé", agree = 4, disagree = 4 },
+]
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "https://photos.example/d/221.jpg"
+
+# ------------------------------------------------------------------ ambiguous: names that only look right
+
+[[cases]]
+name = "project-name-is-a-word"
+why = "'Atlas' in a page title is usually not the project."
+expect = "inbox"
+path = 'C:\Users\sam\Downloads\mountains.pdf'
+windows = [{ ago = 80, app = "firefox.exe", title = "Atlas Mountains travel guide — Mozilla Firefox" }]
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "https://travel.example/atlas-mountains.pdf"
+
+[[cases]]
+name = "project-name-inside-a-word"
+why = "'atlasbikes' is not 'atlas'."
+expect = "inbox"
+path = 'C:\Users\sam\Downloads\atlasbikes-manual.pdf'
+windows = [{ ago = 70, app = "firefox.exe", title = "Manuals - Atlasbikes — Mozilla Firefox" }]
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "https://atlasbikes.example/manual.pdf"
+
+[[cases]]
+name = "domain-ends-the-same"
+why = "'notharborbooking.example' is another site, not a subdomain."
+expect = "inbox"
+path = 'C:\Users\sam\Downloads\offer.pdf'
+windows = [{ ago = 70, app = "firefox.exe", title = "Offer — Mozilla Firefox" }]
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "https://notharborbooking.example/offer.pdf"
+
+[[cases]]
+name = "domain-only-in-the-path"
+why = "The project's domain appears in the address, but it is not the host."
+expect = "inbox"
+path = 'C:\Users\sam\Downloads\seo-report.pdf'
+windows = [{ ago = 70, app = "firefox.exe", title = "Site check — Mozilla Firefox" }]
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "https://sitecheck.example/report?site=harborbooking.example"
+
+[[cases]]
+name = "repository-starts-the-same"
+why = "'atlas-legacy' is another repository of the same owner."
+expect = "inbox"
+path = 'C:\Users\sam\Downloads\atlas-legacy-main.zip'
+windows = [{ ago = 30, app = "firefox.exe", title = "sam-dev/atlas-legacy — Mozilla Firefox" }]
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "https://github.com/sam-dev/atlas-legacy/archive/main.zip"
+
+[[cases]]
+name = "folder-starts-the-same"
+why = "'atlas-old' is not inside 'atlas'."
+expect = "inbox"
+path = 'C:\Users\sam\Desktop\atlas-old\notes.txt'
+windows = [{ ago = 200, app = "explorer.exe", title = "Desktop - File Explorer" }]
+
+# ------------------------------------------------------------------ ambiguous: context that says nothing
+
+[[cases]]
+name = "found-by-rescan"
+why = "Noticed later: what is in front now has nothing to do with it."
+project = "Atlas"
+expect = "inbox"
+path = 'C:\Users\sam\Downloads\terrain.tif'
+live = false
+windows = [{ ago = 20, app = "Code.exe", title = "server.py - harbor-booking - Visual Studio Code" }]
+
+[[cases]]
+name = "user-away"
+why = "The project is still on screen, but nobody has touched the PC for 11 minutes."
+expect = "inbox"
+path = 'C:\Users\sam\Downloads\backup.zip'
+windows = [
+    { ago = 900, app = "Code.exe", title = "server.py - harbor-booking - Visual Studio Code" },
+    { ago = 660, event = "idle_start" },
+]
+
+[[cases]]
+name = "screen-locked"
+why = "The screen was locked a minute ago."
+expect = "inbox"
+path = 'C:\Users\sam\Downloads\update.bin'
+windows = [
+    { ago = 120, app = "Code.exe", title = "map.ts - atlas - Visual Studio Code" },
+    { ago = 60, event = "lock" },
+]
+
+[[cases]]
+name = "recording-was-paused"
+why = "The last known window is from before a pause: what came after is unknown."
+expect = "inbox"
+path = 'C:\Users\sam\Downloads\tickets.pdf'
+windows = [
+    { ago = 840, app = "Code.exe", title = "map.ts - atlas - Visual Studio Code" },
+    { ago = 800, event = "paused" },
+    { ago = 2, event = "unpaused" },
+]
+
+[[cases]]
+name = "engine-just-started"
+why = "No context at all yet."
+expect = "inbox"
+path = 'C:\Users\sam\Downloads\form.pdf'
+windows = [{ ago = 1, event = "engine_start" }]
+
+[[cases]]
+name = "private-app-in-front"
+why = "An excluded app is in front; the project before it is not a reason."
+expect = "inbox"
+path = 'C:\Users\sam\Downloads\statement.pdf'
+windows = [
+    { ago = 600, app = "Code.exe", title = "server.py - harbor-booking - Visual Studio Code" },
+    { ago = 240, excluded = true },
+]
+
+[[cases]]
+name = "title-missing"
+why = "VS Code without a title could be any project."
+project = "Harbor Booking"
+expect = "inbox"
+path = 'C:\Users\sam\Desktop\dump.sql'
+windows = [{ ago = 40, app = "Code.exe" }]
+
+[[cases]]
+name = "title-without-folder"
+why = "A changed VS Code title format shows only the file."
+project = "Harbor Booking"
+expect = "inbox"
+path = 'C:\Users\sam\Desktop\result.txt'
+windows = [{ ago = 40, app = "Code.exe", title = "main.py - Visual Studio Code" }]
+
+[[cases]]
+name = "focus-alone"
+why = "The project picked in the tray is never enough by itself (spec 5.6)."
+expect = "inbox"
+path = 'C:\Users\sam\Downloads\recipe.pdf'
+windows = [{ ago = 300, app = "firefox.exe", title = "Lentil soup — Mozilla Firefox" }]
+focus = { project = "Thesis", ago = 1800 }
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "https://recipes.example/soup.pdf"
+
+[[cases]]
+name = "personal-download-after-work"
+why = "A private file, minutes after working on two projects."
+expect = "inbox"
+path = 'C:\Users\sam\Downloads\boarding-pass.pdf'
+windows = [
+    { ago = 800, app = "Code.exe", title = "map.ts - atlas - Visual Studio Code" },
+    { ago = 700, app = "Code.exe", title = "server.py - harbor-booking - Visual Studio Code" },
+    { ago = 420, app = "firefox.exe", title = "Your trip — Mozilla Firefox" },
+]
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "https://airline.example/pass.pdf"
+
+# ------------------------------------------------------------------ hard: asking is fine, a wrong answer is not
+
+[[cases]]
+name = "switched-during-download"
+why = "Downloaded from Harbor's repository; Atlas is in front when it finishes."
+project = "Harbor Booking"
+expect = "either"
+path = 'C:\Users\sam\Downloads\fixtures.tar.gz'
+windows = [
+    { ago = 620, app = "firefox.exe", title = "sam-dev/harbor-booking — Mozilla Firefox" },
+    { ago = 560, app = "Code.exe", title = "map.ts - atlas - Visual Studio Code" },
+]
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "https://github.com/sam-dev/harbor-booking/releases/download/v2/fixtures.tar.gz"
+download_started_ago = 600
+
+[[cases]]
+name = "chat-picture-while-working"
+why = "A chat app saves a private picture in the background while VS Code is in front."
+expect = "either"
+path = 'C:\Users\sam\Downloads\IMG-0042.jpg'
+windows = [{ ago = 200, app = "Code.exe", title = "map.ts - atlas - Visual Studio Code" }]
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "https://chat.example/media/0042"
+
+[[cases]]
+name = "research-for-project"
+why = "Looking something up for the only project of the last 15 minutes."
+project = "Harbor Booking"
+expect = "either"
+path = 'C:\Users\sam\Downloads\payment-api.pdf'
+windows = [
+    { ago = 850, app = "Code.exe", title = "pay.py - harbor-booking - Visual Studio Code" },
+    { ago = 45, app = "firefox.exe", title = "Payment API reference — Mozilla Firefox" },
+]
+activity = [{ ago = 50, path = 'C:\Users\sam\Desktop\harbor-booking\backend\pay.py' }]
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "https://docs.example/payment-api.pdf"
+
+[[cases]]
+name = "project-page-in-browser"
+why = "The full project name in a page title is a hint, not proof."
+project = "Harbor Booking"
+expect = "either"
+path = 'C:\Users\sam\Pictures\Screenshots\Screenshot 2026-03-02 114500.png'
+windows = [
+    { ago = 90, app = "Code.exe", title = "home.css - harbor-booking - Visual Studio Code" },
+    { ago = 30, app = "firefox.exe", title = "Harbor Booking — Mozilla Firefox" },
+]
+[[cases.origins]]
+source = "screenshot"
+window = { ago = 30, app = "firefox.exe", title = "Harbor Booking — Mozilla Firefox" }
+
+[[cases]]
+name = "exported-from-word"
+why = "Word shows only the document name; the same document was just saved in the project."
+project = "Thesis"
+expect = "either"
+path = 'C:\Users\sam\Desktop\chapter 2.pdf'
+windows = [{ ago = 400, app = "WINWORD.EXE", title = "chapter 2.docx - Word" }]
+activity = [{ ago = 12, path = 'C:\Users\sam\Desktop\thesis\chapter 2.docx' }]
+
+[[cases]]
+name = "explorer-folder-name"
+why = "File Explorer shows only the folder name, and another folder could have it too."
+project = "Café Noé"
+expect = "either"
+path = 'C:\Users\sam\Desktop\logo.png'
+windows = [{ ago = 25, app = "explorer.exe", title = "Café Noé - File Explorer" }]
+
+[[cases]]
+name = "focus-against-window"
+why = "The tray says Atlas, but the user works on Harbor."
+project = "Harbor Booking"
+expect = "either"
+path = 'C:\Users\sam\Desktop\log.txt'
+windows = [{ ago = 350, app = "Code.exe", title = "server.py - harbor-booking - Visual Studio Code" }]
+focus = { project = "Atlas", ago = 3600 }

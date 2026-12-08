@@ -10,7 +10,13 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from magnet.core.clock import FakeClock
-from magnet.core.observations import FileEventKind, FileObservation
+from magnet.core.observations import (
+    ContextEvent,
+    FileEventKind,
+    FileObservation,
+    OriginSource,
+    WindowObservation,
+)
 from magnet.database.models import FileEventRow, FileEventType, FileOriginRow, FileRow, FileStatus
 from magnet.database.write_queue import WriteQueue
 from magnet.engine.pipeline import FilePipeline
@@ -18,6 +24,7 @@ from magnet.files.filetypes import classify
 from magnet.files.identity import FileIdentity
 from magnet.files.metadata import FileMetadata
 from magnet.origin.exif import ExifInfo
+from magnet.origin.screenshot import ForegroundHistory
 from magnet.origin.zone_identifier import ZoneInfo
 from magnet.privacy.exclusions import ExclusionRule, ExclusionSet
 from magnet.privacy.pause import PauseControl
@@ -80,6 +87,7 @@ def make(
     disk: Disk,
     rules: tuple[tuple[str, str], ...] = (),
     pause: PauseControl | None = None,
+    history: ForegroundHistory | None = None,
 ) -> FilePipeline:
     privacy = PrivacyFilter(ExclusionSet.from_rules(ExclusionRule(k, v) for k, v in rules))
     return FilePipeline(
@@ -87,6 +95,7 @@ def make(
         privacy,
         [],
         pause=pause,
+        history=history,
         identity=disk.identity,
         metadata=disk.metadata,
         zone=disk.zone,
@@ -118,6 +127,25 @@ def test_created_with_zone_and_download_start(
         origin = s.scalars(select(FileOriginRow)).one()
         assert origin.download_started_at == T0 and origin.host_url == "https://dl.test/x"
     assert pipe.stats.recorded == 1
+
+
+def test_saving_a_screenshot_again_keeps_the_captured_window(
+    engine: Engine, queue: WriteQueue, disk: Disk
+) -> None:
+    name = "Screenshot 2026-12-03 193452.png"
+    disk.files[p(name)] = 1
+    history = ForegroundHistory()
+    pipe = make(queue, disk, history=history)
+    for kind, title in (
+        (FileEventKind.CREATED, "My site"),
+        (FileEventKind.MODIFIED, "Save As"),
+    ):
+        history.add(WindowObservation(T0, ContextEvent.FOREGROUND, "x.exe", window_title=title))
+        run(pipe, ob(kind, name), queue)
+    with Session(engine) as s:
+        shot = select(FileOriginRow).where(FileOriginRow.source == OriginSource.SCREENSHOT)
+        raw = s.scalars(shot).one().raw_json
+    assert raw is not None and "My site" in raw and "Save As" not in raw
 
 
 def test_image_gets_exif_capture_time(engine: Engine, queue: WriteQueue, disk: Disk) -> None:

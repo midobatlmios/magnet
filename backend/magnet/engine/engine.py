@@ -12,7 +12,7 @@ Start order (each step relies on the ones before it):
 7. the watcher starts *before* the catch-up scan (M1.15), so nothing slips
    between them; then the periodic rescanner (M1.14);
 8. window collector (hooks M1.5 + poll M1.6) and idle detector (M1.7);
-9. timers: housekeeping (pause markers, abandoned downloads), heartbeat, and
+9. timers: housekeeping (pause markers, abandoned downloads, CLI commands), heartbeat, and
    title retention (M1.22: once at start, then hourly), and the health snapshot
    in ``status.json`` read by ``magnet status`` (M1.23, every 10 s).
 
@@ -59,6 +59,7 @@ from magnet.database.repositories import files as files_repo
 from magnet.database.repositories.exclusions import load_exclusion_set
 from magnet.database.write_queue import WriteQueue
 from magnet.engine import health
+from magnet.engine.commands import CommandInbox
 from magnet.engine.pipeline import FilePipeline
 from magnet.files.stability import StabilityGate
 from magnet.origin.screenshot import ForegroundHistory
@@ -109,6 +110,7 @@ class EngineParts:
     threads: list[PeriodicThread] = field(default_factory=list)
     hooks: WinEventHookThread | None = None
     retention: RetentionJob | None = None
+    commands: CommandInbox | None = None
 
 
 def _default_apis() -> tuple[WindowApi | None, InputApi | None, FolderApi | None]:
@@ -176,6 +178,7 @@ class MagnetEngine:
 
             self._start_files(privacy, pause, last_run)
             self._start_collectors()
+            p.commands = CommandInbox(s.data_dir, p.queue, self.clock)
             p.threads.append(
                 PeriodicThread(
                     self._housekeeping, HOUSEKEEPING_S, name="magnet-housekeeping"
@@ -341,6 +344,8 @@ class MagnetEngine:
             p.sink.check_pause()
         if p.tracker is not None:
             p.tracker.expire(self.clock.now_ms())
+        if p.commands is not None:
+            p.commands.process()
 
     # ------------------------------------------------------------ stop
 

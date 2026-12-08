@@ -13,6 +13,7 @@ from enum import StrEnum
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     ForeignKey,
     Index,
     Integer,
@@ -26,9 +27,12 @@ from sqlalchemy import (
     true,
 )
 from sqlalchemy import Enum as SAEnum
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, validates
 
-from magnet.core.observations import ContextEvent as ContextEvent  # re-exported
+# Shared with the pure attribution engine, so defined in core; re-exported here.
+from magnet.core.observations import AliasKind as AliasKind
+from magnet.core.observations import ContextEvent as ContextEvent
+from magnet.core.observations import OriginSource as OriginSource
 
 # Deterministic constraint names, required for SQLite batch migrations.
 NAMING_CONVENTION = {
@@ -90,18 +94,17 @@ class FileEventSource(StrEnum):
     USN = "usn"
 
 
-class OriginSource(StrEnum):
-    ZONE_IDENTIFIER = "zone_identifier"
-    BROWSER_HISTORY = "browser_history"
-    RECENT_ITEMS = "recent_items"
-    SCREENSHOT = "screenshot"
-
-
 class ExclusionKind(StrEnum):
     PROCESS = "process"  # executable name, case-insensitive exact match
     TITLE_REGEX = "title_regex"  # regex, case-insensitive search in the window title
     PATH = "path"  # folder prefix
     EXTENSION = "extension"  # file extension incl. the dot
+
+
+class AliasSource(StrEnum):
+    USER = "user"
+    DISCOVERED = "discovered"
+    LEARNED = "learned"
 
 
 # ------------------------------------------------------------------ M0.6
@@ -250,3 +253,141 @@ class ExcludedPatternRow(Base):
     is_default: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
 
     __table_args__ = (UniqueConstraint("kind", "pattern"),)
+
+
+# ------------------------------------------------------------------ M2.0a project registry
+
+
+class ProjectRow(Base):
+    """A registered project (spec §4.1). It may have no folder at all."""
+
+    __tablename__ = "projects"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    public_id: Mapped[str] = mapped_column(String(32), unique=True, default=new_public_id)
+    name: Mapped[str] = mapped_column(Text)
+    type: Mapped[str | None] = mapped_column(String(40))
+    stage: Mapped[str | None] = mapped_column(String(40))  # free text (spec §4.1)
+    description: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[int] = mapped_column(Integer)
+    updated_at: Mapped[int] = mapped_column(Integer)
+    last_activity_at: Mapped[int | None] = mapped_column(Integer)
+    archived: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
+
+
+class ProjectPathRow(Base):
+    """A folder of a project: zero or more each, a folder belongs to one project only."""
+
+    __tablename__ = "project_paths"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    path: Mapped[str] = mapped_column(Text)
+    path_key: Mapped[str] = mapped_column(Text, unique=True)  # as files.path_key
+    volume_serial: Mapped[int | None] = mapped_column(Integer)
+    is_primary: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
+
+    __table_args__ = (
+        Index("ix_project_paths_project_id", "project_id"),
+        Index(
+            "uq_project_paths_one_primary",
+            "project_id",
+            unique=True,
+            sqlite_where=text("is_primary = 1"),
+        ),
+    )
+
+    @validates("path")
+    def _sync_key(self, _name: str, value: str) -> str:
+        self.path_key = value.casefold()
+        return value
+
+
+class ProjectAliasRow(Base):
+    """Another name, domain or URL for a project (spec §4.1).
+
+    Two projects may share an alias (e.g. the same client): matching then sees both
+    candidates, which is the honest answer. Only exact repeats are refused.
+    """
+
+    __tablename__ = "project_aliases"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    kind: Mapped[AliasKind] = mapped_column(_enum(AliasKind, "alias_kind"))
+    value: Mapped[str] = mapped_column(Text)
+    value_key: Mapped[str] = mapped_column(Text)  # case-folded, for matching
+    source: Mapped[AliasSource] = mapped_column(_enum(AliasSource, "alias_source"))
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "kind", "value_key"),
+        Index("ix_project_aliases_kind_value_key", "kind", "value_key"),
+    )
+
+    @validates("value")
+    def _sync_key(self, _name: str, value: str) -> str:
+        self.value_key = value.casefold()
+        return value
+
+
+# ------------------------------------------------------------------ M3.1 rest of the registry
+
+
+class RepositoryRow(Base):
+    """A Git repository inside a project (spec §4.1, §5.1).
+
+    A repository nested in a registered project belongs to that project. ``remote_url``
+    must be stored without user name, password or token (M3.3).
+    """
+
+    __tablename__ = "repositories"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    path: Mapped[str] = mapped_column(Text)
+    path_key: Mapped[str] = mapped_column(Text, unique=True)  # as files.path_key
+    remote_url: Mapped[str | None] = mapped_column(Text)
+    is_submodule: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
+
+    __table_args__ = (Index("ix_repositories_project_id", "project_id"),)
+
+    @validates("path")
+    def _sync_key(self, _name: str, value: str) -> str:
+        self.path_key = value.casefold()
+        return value
+
+
+class ProjectRootRow(Base):
+    """A folder scanned for projects (spec §5.1). The root itself is never a project."""
+
+    __tablename__ = "project_roots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    path: Mapped[str] = mapped_column(Text)
+    path_key: Mapped[str] = mapped_column(Text, unique=True)  # as files.path_key
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=true(), default=True)
+    scan_depth: Mapped[int] = mapped_column(Integer, server_default=text("4"), default=4)
+    created_at: Mapped[int] = mapped_column(Integer)
+
+    __table_args__ = (CheckConstraint("scan_depth >= 1", name="scan_depth"),)
+
+    @validates("path")
+    def _sync_key(self, _name: str, value: str) -> str:
+        self.path_key = value.casefold()
+        return value
+
+
+class ProjectMergeRow(Base):
+    """``project_id`` was merged into another project (M3.4, D29).
+
+    The merged project's row stays, because labels and decisions refer to it. ``into_id``
+    is never itself merged: merging again moves these rows along.
+    """
+
+    __tablename__ = "project_merges"
+
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), primary_key=True)
+    into_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))
+    merged_at: Mapped[int] = mapped_column(Integer)
+
+    __table_args__ = (CheckConstraint("project_id != into_id", name="not_itself"),)

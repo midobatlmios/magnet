@@ -4,7 +4,8 @@ Run as ``python -m magnet …`` (on machines with Smart App Control the ``magnet
 launcher may be blocked). Uses argparse from the standard library; no extra dependency.
 
 Exit codes: 0 success, 1 Magnet error (message on stderr), 2 usage error,
-3 ``magnet status`` found a problem (engine not running or a collector down).
+3 ``magnet status`` found a problem (engine not running or a collector down),
+4 ``magnet run``: another Magnet process already holds the database.
 """
 
 from __future__ import annotations
@@ -22,8 +23,11 @@ from magnet.core.clock import SystemClock, ms_to_datetime
 from magnet.core.config import Settings, load_settings
 from magnet.core.errors import MagnetError
 from magnet.database import migrate
-from magnet.database.lock import WriteLock
+from magnet.database.lock import LockHeldError, WriteLock
+from magnet.evaluation import snapshot_cli
+from magnet.launch import EXIT_ALREADY_RUNNING
 from magnet.privacy.pause import PauseControl
+from magnet.projects import cli as project_cli
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -65,6 +69,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="pause for a while, e.g. 30m, 1h, 1h30m, 90s (max 7 days)",
     )
     commands.add_parser("resume", help="resume recording")
+    project_cli.add_parser(commands)
+    snapshot_cli.add_parser(commands)
     commands.add_parser("run", help="run the engine in this window until Ctrl+C")
     status = commands.add_parser(
         "status", help="engine and collector health (exit code 3 if something is wrong)"
@@ -220,10 +226,18 @@ def main(
             return handler(settings, out)
         if args.command == "pause":
             return _pause(settings, out, args.duration)
+        if args.command == "project":
+            return project_cli.run(args, settings, out)
+        if args.command == "eval":
+            return snapshot_cli.run(args, settings, out)
         if args.command == "resume":
             return _resume(settings, out)
         if args.command == "run":
-            return _run(settings, out)
+            try:
+                return _run(settings, out)
+            except LockHeldError as exc:
+                print(f"error: {exc}", file=err)
+                return EXIT_ALREADY_RUNNING
         if args.command == "view":
             return _view(settings, out, not args.no_browser)
         if args.command == "status":

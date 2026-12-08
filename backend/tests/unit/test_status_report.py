@@ -15,6 +15,7 @@ from magnet.cli import EXIT_OK, EXIT_UNHEALTHY, main
 from magnet.core.clock import FakeClock, SystemClock
 from magnet.core.config import Settings, load_settings
 from magnet.core.observations import ContextEvent
+from magnet.database import migrate
 from magnet.database.engine import create_db_engine
 from magnet.database.models import ContextLogRow, FileOriginRow, FileRow, FileStatus, OriginSource
 from magnet.database.repositories import engine_state
@@ -207,7 +208,7 @@ def test_db_facts(with_db: Settings) -> None:
     r = build_report(with_db, FakeClock(NOW))
     db = r.db
     assert db is not None and db.error is None
-    assert db.revision == "0004"
+    assert db.revision == migrate.head_revision()
     assert (db.files, db.files_missing, db.files_baseline) == (3, 1, 1)
     assert db.context_rows_24h == 1 and db.last_context_ms == NOW - 1_000
     assert db.titles_redacted == 1 and db.origins == {"zone_identifier": 3}

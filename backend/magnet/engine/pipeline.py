@@ -170,6 +170,9 @@ class FilePipeline:
                 exif_at = info.capture_ms if info is not None else None
         if (
             self._history is not None
+            # Not when it is saved again: editing it in the Snipping Tool replaced the
+            # captured window with the tool's "Save As" dialog (found in M2.3).
+            and obs.kind is FileEventKind.CREATED
             and obs.source == "watcher"  # live arrivals only: rescans have no live context
             and is_screenshot(path, self._folders)
         ):

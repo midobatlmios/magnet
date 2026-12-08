@@ -21,6 +21,7 @@ dist/
 
 # Magnet runtime data — never commit real recordings or databases
 backend/evaluation/recordings/
+backend/evaluation/labels/skip_folders.txt
 *.db
 *.db-wal
 *.db-shm

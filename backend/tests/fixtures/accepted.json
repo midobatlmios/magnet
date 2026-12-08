@@ -1,0 +1,8 @@
+{
+  "engine": "baseline-1",
+  "cases_digest": "dc770bc1b1627311",
+  "correct": 10,
+  "assigned": 18,
+  "ambiguous_assigned": 6,
+  "clear_missed": 3
+}

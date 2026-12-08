@@ -2,6 +2,6 @@
 
 import sys
 
-from magnet.cli import main
+from magnet.launch import main
 
 sys.exit(main())

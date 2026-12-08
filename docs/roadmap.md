@@ -135,37 +135,37 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 
 ## M2 — Labelling and replay harness (spec §11.3)
 
-- [ ] **M2.0a Basic registry tables** — `projects`, `project_paths`, `project_aliases` migration (moved from M3.1 — D3).
-- [ ] **M2.0b Basic registry CLI** — `magnet project add/list/edit` (name, paths, aliases). Register the 3 Desktop projects.
+- [x] **M2.0a Basic registry tables** — `projects`, `project_paths`, `project_aliases` migration (moved from M3.1 — D3).
+- [x] **M2.0b Basic registry CLI** — `magnet project add/list/edit` (name, paths, aliases). Register the 3 Desktop projects.
   Done when: CLI tests; `files.in_project_path` back-filled for recorded files.
-- [ ] **M2.1 Attribution interfaces** — `attribution/__init__.py`
+- [x] **M2.1 Attribution interfaces** — `attribution/__init__.py`
   Typed dataclasses/Protocols for inputs (file, observations, registry, learned associations as of arrival — D5, settings) and Decision. No Windows imports; import-linter rule in CI.
-- [ ] **M2.2 Labelling CLI** — `backend/scripts/label.py`
+- [x] **M2.2 Labelling CLI** — `backend/scripts/label.py`
   Walk eligible files; ask true project or "no project"; save to `evaluation/labels/`.
-- [ ] **M2.3 Replay runner** — `backend/scripts/replay.py`
+- [x] **M2.3 Replay runner** — `backend/scripts/replay.py`
   Rebuild engine inputs as of each file's arrival time from recorded data.
-- [ ] **M2.4 Metrics + evaluate.py** — `backend/scripts/evaluate.py`, spec §11.1
+- [x] **M2.4 Metrics + evaluate.py** — `backend/scripts/evaluate.py`, spec §11.1
   Precision, automatic rate, inbox rate, inbox recall, calibration bands, Wilson 95% CI; in-project-path files reported separately and excluded from headline precision (D1a); list wrong automatic decisions; save run with engine version + settings to `evaluation/runs/`.
   Done when: metric functions unit-tested with known inputs.
-- [ ] **M2.4b Eval snapshot** — `magnet eval snapshot | list | delete` → `backend/evaluation/recordings/` (git-ignored), `eval_snapshots` table (D2).
+- [x] **M2.4b Eval snapshot** — `magnet eval snapshot | list | delete` → `backend/evaluation/recordings/` (git-ignored); no table, the folder is the list (D2, D24).
   Done when: replay runs against a snapshot after the live DB has redacted titles.
-- [ ] **M2.5 Anonymised fixture set** — `backend/tests/fixtures/`
+- [x] **M2.5 Anonymised fixture set** — `backend/tests/fixtures/`
   Synthetic paths and titles covering the ambiguous cases.
-- [ ] **M2.6 Baseline engine** — foreground window at arrival only.
-- [ ] **M2.7 CI precision guard** — fails if fixture precision drops below last accepted value.
-- [ ] **🚪 GATE M2** — ≥ 50 labelled files; baseline metrics reported and saved.
+- [x] **M2.6 Baseline engine** — `attribution/baseline.py`: foreground window at arrival only.
+- [x] **M2.7 CI precision guard** — fails if fixture precision drops below last accepted value.
+- [ ] **🚪 GATE M2** — ≥ 50 labelled files (counted as separate answers, D23); baseline metrics reported and saved.
 
 ---
 
 ## M3 — Registry and attribution (spec §4, §5.1, §5.6)
 
 ### Registry
-- [ ] **M3.1 Remaining registry tables** — `repositories`, `project_roots` (the rest moved to M2.0a).
-- [ ] **M3.2 Discovery** — `projects/discovery.py`
+- [x] **M3.1 Remaining registry tables** — `repositories`, `project_roots` (the rest moved to M2.0a).
+- [x] **M3.2 Discovery** — `projects/discovery.py`
   Markers, skip list, depth 4, nested repos as sub-repos. Root is `C:\Users\PC\Desktop` (also a watched folder): the Desktop itself must never become a project.
-- [ ] **M3.3 Git metadata** — `projects/git.py`
-  Read `.git/HEAD` + config directly; remote URL → alias; CLI rate-limited.
-- [ ] **M3.4 Registry CLI (rest)** — add/remove roots, accept discovery proposals, stage, exclude, merge (basic add/edit done in M2.0b).
+- [x] **M3.3 Git metadata** — `projects/git.py`
+  Read `.git/HEAD` + config directly; remote URL → alias (only for repositories that are a folder of the project, D28). Git itself is not started; see M3.7.
+- [x] **M3.4 Registry CLI (rest)** — add/remove roots, accept discovery proposals, stage, exclude, merge (basic add/edit done in M2.0b).
 
 ### Sessions
 - [ ] **M3.5 Sessions migration + manager** — `activity_sessions`, `session_projects`; `sessions/manager.py`.
@@ -173,13 +173,13 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 
 ### Engine
 - [ ] **M3.7 Evidence families O, D, S, L, F** — `attribution/families.py`, `evidence.py`
-  Strongest item per family.
+  Strongest item per family. Decide here if Git changes (`git status`, at most once a minute per repository, spec §5.1) add anything to the file changes already recorded (D28).
 - [ ] **M3.8 Scoring (noisy-OR)** — `attribution/scoring.py`
   Done when: hypothesis tests: score in [0,1], monotonic in evidence, no normalization.
 - [ ] **M3.9 Four-check decision rule** — `attribution/decision.py`
   Strength ≥ 0.60, margin ≥ 0.20, not ambient-only, no decisive contradiction; unsure ≥ 0.25 else unattributed.
 - [ ] **M3.10 Explanations** — `attribution/explanations.py` (+ extend `privacy/retention.py` `redact_batch` to titles in explanations / `candidates_json`, D2a)
-- [ ] **M3.11 Attributions + reviews tables** — append-only, `superseded_by`.
+- [ ] **M3.11 Attributions + reviews tables** — append-only, `superseded_by`. Rows keep the project they were given; read them through `projects/merge.py` `merged()` (D29).
 - [ ] **M3.12 Learned associations** — `attribution/learning.py`, cap 0.8, agree/disagree counts; replay builds them from reviews before arrival only (D5); `attributions.learned_as_of`.
 - [ ] **M3.13 Re-attribution** — replay unreviewed decisions as new rows.
 - [ ] **M3.14 Tune in replay** — iterate strengths/thresholds via evaluate.py.

@@ -4,9 +4,139 @@ One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
 **Current position:** M0 signed off by the user · M1.1–M1.19, M1.21–M1.24 done (M1.20 dropped; M1.20b deferred)
-**Next up:** 7-day run in progress (started 2026-11-29) · then the 7-day run (needs the user's go-ahead to start recording for real)
+**Next up:** 2-3 more days of normal use with the D19 fixes, then GATE M1 (not signed off yet). Meanwhile M2 started (user OK, 2026-12-07): M2.0a to M2.7 done; GATE M2 waits for 50 separate answers and a saved baseline run. M3 started (user OK, 2026-12-08): M3.1 to M3.4 done (registry complete), M3.5 next; the user labels files meanwhile
 
 ---
+
+### 2026-12-08 — M3.4 Registry commands (rest)
+- Built: `magnet project root add | remove | list` (where to look), `project discover` without a folder (uses those), `project discover --ask` (for each find: add, always ignore, not now), `project ignore [FOLDER] [--remove]`, `project merge FROM INTO [--yes]` (D29). Stage was already in `project edit --stage`.
+- Merging and labels: labels of a merged project count for the one it became part of, in `evaluate.py` and in the counts of `label.py`.
+- Tried on a copy of the real database (deleted again): search folder saved, `hallmark` ignored and not proposed again, TRM Website merged into Portfolio as an experiment. The live registry is unchanged.
+- **The live database is still at 0005, the code is at 0007.** Until the engine restarts, listing, adding and editing projects, labelling, evaluating and `discover FOLDER` work; `root`, `ignore`, `merge` and `refresh` answer that the engine must be restarted. Checked on the live database and by test.
+- After the restart, run once: `project refresh`, and if wanted `project root add` for the Desktop and `project discover --ask` to ignore `hallmark` and `lygia`.
+- Tests: 802 passed, ruff, mypy and import contracts clean.
+- Known limits: a merge cannot be undone. Discovery runs only when asked.
+- Next: M3.5 — sessions.
+
+### 2026-12-08 — M3.3 Git metadata
+- Built: `projects/git.py` (branch and address, read from the files in `.git`) and `projects/repositories.py` (finds the repositories of a project and stores them with the alias), rules in D28. `magnet project add` and `edit` do it when folders change; `python -m magnet project refresh` does it for all projects. `project discover` now shows addresses.
+- User decision: only the address of a project's own repository counts automatically.
+- Real projects, stored in a copy of the database (deleted again): Magnet, Portfolio and TRM Website each got their own GitHub address; `lygia` inside Portfolio gave no alias.
+- **Not in the live database yet:** it needs the tables of M3.1, so `project refresh` refuses until the engine has restarted. After that the user (or Claude) runs it once. `project add` works before the restart and says that the Git details come later.
+- Left out: the rate-limited `git status` of spec 5.1. Nothing uses it yet, and file changes are already recorded; to decide in M3.7.
+- Tests: 790 passed, ruff, mypy and import contracts clean.
+- Known limits: the address is read again only on those commands, not automatically when it changes. Only `origin` counts (or the first remote if there is none). Includes and `insteadOf` in Git's config are ignored. The branch is read but not stored.
+- Next: M3.4 — rest of the registry commands.
+
+### 2026-12-08 — M3.2 Discovery
+- Built: `projects/discovery.py` (rules in D27) and `python -m magnet project discover FOLDER [--depth N]`, which only shows what it finds. It writes nothing: accepting proposals and saving roots and repositories is M3.4.
+- Real Desktop (2.4 s): proposes `hallmark` and `lygia`, the two cloned repositories the user skips for labelling. The three registered projects are recognised and not proposed again. It also found a second copy of `lygia` inside `cv portfolio mohamed bouamlat`, as a sub-repository of Portfolio.
+- For M3.3: the spec adds every repository's remote URL as an alias. For a cloned library like that one, downloads from its page would then count for Portfolio.
+- Tests: 755 passed, ruff, mypy and import contracts clean.
+- Known limits: projects without a marker (design, documents) are not found and are added by hand. A Git worktree outside its project is proposed as a project of its own.
+- Next: M3.3 — Git metadata.
+
+### 2026-12-08 — M3.1 Remaining registry tables
+- Built: migration 0006 with `repositories` (Git repositories of a project) and `project_roots` (folders to scan for projects). Nothing fills them yet: discovery is M3.2, Git details M3.3.
+- Tried on a copy of the real database (deleted again): 0.4 s, every row kept, integrity check ok.
+- **The live database is still at 0005.** The running engine was not restarted, to keep the GATE M1 run uninterrupted. It updates the database by itself at its next start, also after a PC restart. `magnet db current` says "behind head 0006" until then.
+- `magnet project list` refused any database that was not the newest; it now only needs the project tables, so it works until that restart.
+- Tests: 738 passed, ruff, mypy and import contracts clean.
+- Next: M3.2 — discovery.
+
+### 2026-12-08 — M2.7 Accuracy guard
+- Built: `evaluation/guard.py` and `tests/fixtures/accepted.json` (D26). It runs as a normal test, so `scripts\check.py` and CI include it without a new step.
+- Accepted now: `baseline-1`, 10 of 18 correct (55.6%), 6 ambiguous files assigned, 3 clear ones missed. The M3 engine has to be at least this good in all three from the moment it becomes the current engine.
+- Checked that it really fails: with the accepted value raised by one, the test stops with "precision fell from 61.1% to 55.6%". Tests also cover a careless engine and one that assigns nothing. Not run on GitHub yet (nothing pushed).
+- Tests: 732 passed, ruff, mypy and import contracts clean.
+- Known limits: 39 files, so one file moves precision by several points. A wrong project for a file inside a project folder does not count in precision (D1a).
+- Next: GATE M2 (user labels, then `scripts\evaluate.py --save`) and GATE M1; then M3.1.
+
+### 2026-12-08 — M2.6 Baseline engine
+- Built: `attribution/baseline.py` (`baseline-1`). It looks only at the window in front at arrival and assigns the file if the title contains, as whole words, the name, a folder name or a name alias of exactly one project. Several projects = unsure, none = unattributed. Files noticed later (rescan) have no window. Kept simple on purpose: it is the bar for M3, so it should not be improved.
+- `scripts\evaluate.py` uses it by default (`--engine inbox` for the empty one); `--fixtures` runs an engine on the invented files.
+- Invented files: 19 of 39 assigned, precision 55.6% (10 of 18 outside project folders), 9 wrong, 6 of 21 ambiguous ones assigned, 3 of 11 clear ones missed. A test fixes these exact results.
+- Real data: 2 of 74 files assigned (5.3% of the 38 separate questions), 1 to Portfolio and 1 to TRM Website. Not known yet if they are right: no labels. No run saved.
+- Tests: 720 passed, ruff, mypy and import contracts clean.
+- Known limits: the invented set is full of traps, so its 55.6% is no forecast for real files. GATE M2 still needs the labels and a saved baseline run (`scripts\evaluate.py --save`).
+- Next: M2.7 — CI precision guard.
+
+### 2026-12-08 — M2.5 Invented fixture set
+- Built: `tests/fixtures/attribution.toml`, 5 invented projects and 39 invented files, each with the reason why it is there: 11 clear, 21 ambiguous, 7 hard (D25). Covered: two projects at once, a client with two projects, names that only look right (`atlas` / `atlasbikes` / `atlas-old`), similar domains and repositories, away / locked / paused / private app, rescan finds, missing titles, downloads that finish after a project switch, accents.
+- `evaluation/fixtures.py` loads them and runs any engine through the same replay and metrics as real files. It reports wrong answers, ambiguous files that were assigned, and clear files that were not. Misspelt keys are refused.
+- Privacy: a test allows only the invented user `sam`, `.example` sites and `github.com/sam-dev`. From the real recordings only the general title formats were used (e.g. "... - Visual Studio Code").
+- Tests: 707 passed, ruff, mypy and import contracts clean.
+- Known limits: the expectations follow spec 5.6 and judgement, not real labels; correct a case when real data shows it is unrealistic. Sites and titles are simplified. The set is not run by `evaluate.py` yet.
+- Next: M2.6 — baseline engine.
+
+### 2026-12-08 — M2.4b Evaluation snapshots
+- Built: `python -m magnet eval snapshot | list | delete NAME | delete --all` (D24). Copies go to `evaluation/recordings/` (git-ignored). Making one only reads the live database, so the engine keeps recording and needs no restart.
+- `scripts\evaluate.py` and `scripts\replay.py` take `--snapshot NAME` or `--snapshot latest`. Labels for files newer than the snapshot are left out and counted; a saved run records which snapshot it used. A snapshot with an older table layout is migrated when used.
+- Done-when checked by test: after retention cleared the live titles, replay on the snapshot gives the same inputs as before.
+- Tried on real data with a temporary copy (deleted again): 9.2 MB, made in 0.2 s; 200 files rebuilt from it were identical to the live database. **No lasting snapshot exists yet: the user makes the first one**, before 2026-12-29, when the oldest titles (2026-11-29) reach 30 days.
+- Tests: 695 passed, ruff, mypy and import contracts clean.
+- Known limits: snapshots are not automatic; titles cleared before any snapshot was made are lost. A label for a project registered after the snapshot stops the evaluation and asks for a new snapshot.
+- Next: M2.5 — anonymised fixture set.
+
+### 2026-12-08 — M2.4 Metrics and evaluate.py
+- Built: `evaluation/metrics.py` (precision, automatic rate, inbox rate and recall, inbox per active day, score bands, Wilson 95% range, breakdown by project, file type, evidence family and origin; counting rules in D23); `evaluation/evaluate.py` runs an engine over the recorded files and lists every wrong automatic decision with its reasons; `python scripts\evaluate.py [--engine NAME] [--save]`. Read-only toward the database.
+- Saved runs go to `evaluation/runs/` (kept in git): public IDs, outcomes, scores, engine version and settings, no names, paths or titles. They carry digests of the labels, projects and files, so only runs on the same data get compared. A saved run is never overwritten.
+- The precision target shows REACHED only with 85% precision, a lower bound of 80% and 200 checked judgements.
+- Labelling now counts separate answers toward the 50 of GATE M2 (settles the open point of M2.2).
+- Tried on real data with the only engine so far, which sends everything to the inbox: 74 files (38 separate questions), 7.4 inbox files per active day over 10 days. No labels yet, so no precision or recall. No run saved.
+- Tests: 687 passed, ruff, mypy and import contracts clean.
+- Known limits: precision needs labels and a deciding engine (M2.6). The labelling tool does not ask about files inside project folders, so their separate number stays empty for now. 38 questions are fewer than the 50 needed, so GATE M2 also needs more days of new files.
+- Next: M2.4b — evaluation snapshots.
+
+### 2026-12-08 — M2.3 Replay runner
+- Built: `engine/inputs.py` rebuilds `AttributionInputs` for a recorded file as of its arrival (D22); `evaluation/replay.py` runs any engine over them and stops if the engine contradicts itself, signs with another version, names an unregistered project, or if a file is missing; `python scripts\replay.py` (`--labelled`, `--find TEXT`) shows what was known about each file. Read-only.
+- Checked on real data: 74 files rebuilt in 4 s, 35 of them seen live. For 7 of 8 screenshots the rebuilt window equals the one saved live.
+- **Recorder bug found through the 8th:** saving a screenshot again (edited in the Snipping Tool) replaced its captured window with the "Save As" dialog. Fixed: the window is taken only when the file is created. Replay ignores an origin window newer than the arrival, which covers the one old row. **The running engine gets the recorder fix at its next start** (not restarted, so the GATE M1 run stays uninterrupted).
+- Tests: 671 passed, ruff, mypy and import contracts clean.
+- Known limits: no learned associations or focus yet (M3). Titles older than 30 days are cleared; replay counts the affected files, snapshots (M2.4b) solve it. Files unpacked in a burst are found by a rescan, so their own arrival is not live (the 34 WhatsApp pictures).
+- Next: M2.4 — metrics and `evaluate.py`.
+
+### 2026-12-08 — M2.2 Labelling CLI
+- Built: `python scripts\label.py` (logic in `magnet/evaluation/labels.py` and `label_cli.py`). Shows each file with arrival time, folder, download URL and the window in front; answer with a project number or `n`, plus skip, undo, show in folder (never opens the file). Saved after every answer, resumable; `--stats`, `--redo`, `--skip-folder`. Read-only toward the database.
+- Asked about: new files that arrived outside project folders, without unfinished downloads (`.fdmdownload` etc.) and skipped folders. Files landing together in a subfolder are one question; they share a `group`, so M2.4 can count them as one judgement.
+- Privacy: `evaluation/labels/labels.json` is for git and holds random IDs and times only. `skip_folders.txt` (real paths) is git-ignored. Skipped: `Desktop\lygia`, `Desktop\hallmark` (user, 2026-12-08).
+- Real data: 74 files left to label in 38 questions (one is a batch of 34 WhatsApp pictures). Nothing labelled yet: that is the user's part.
+- Tests: 654 passed, 1 skipped (real window hooks: the screen was locked). **mypy runs again** and is clean on all code since 2026-12-07 (2 annotations fixed in `engine/commands.py`).
+- Open: the 50 files of GATE M2 should be 50 separate answers rather than 50 files, otherwise one zip decides the result. To settle at M2.4.
+- Next: M2.3 — replay runner.
+
+### 2026-12-07 — M2.1 Attribution interfaces
+- Built: `attribution/types.py` — `AttributionInputs` (file as it arrived, projects, windows, file activity, learned associations, focus, settings), `Decision` (outcome, candidates with evidence, the four checks, engine version) and the `AttributionEngine` protocol (`version` + `decide`) that the baseline (M2.6) and the real engine (M3) both follow. Objects validate themselves: no future information in the inputs (D21), no contradictory decisions. Settings hold the spec §5.6 starting values.
+- `OriginSource` and `AliasKind` moved from `database/models.py` to `core/observations.py` (re-exported), so attribution needs no database import.
+- Import rule widened: attribution may not import the clock, config, disk, network, randomness or any other Magnet package except `core` data. Checked that it fails on a deliberate `import time`.
+- Tests: full suite 646 passed, ruff and import contracts clean. mypy not run (blocked by Smart App Control). A first run had 2 engine tests fail because the laptop slept for hours in the middle of it; they pass awake.
+- Known limits: types only, nothing decides yet. Recent-items links (spec family O) have no input field: they are not recorded with files yet; add both together in M3.7.
+- Next: M2.2 — labelling CLI.
+
+### 2026-12-07 — M2.0b Basic registry CLI
+- Built: `python -m magnet project add | list | edit` (`projects/cli.py`, rules in `projects/registry.py`): names unique in any case, folders must exist and may not be a drive or contain a watched folder (so never the Desktop itself), alias kind guessed or given (`domain:…`), archive instead of delete; a refused request changes nothing. Works while the engine records (D20, `engine/commands.py`).
+- `files.in_project_path` (D1a): set when a new file is recorded, and recomputed for all files whenever project folders change. Judged on where the file **arrived** (first event), so a file moved into a project later does not count.
+- Tests: 617 passed (16 new), ruff and import contracts clean. mypy not run (blocked by Smart App Control).
+- Live: engine restarted on the new code (database now at 0005; ended by force, so 1 more "crash" in the gate report that is not real). Registered through the running engine: Magnet (`Desktop\magnet`), Portfolio (`Desktop\project`), TRM Website (`Desktop\Technique Résistances Maroc`), names from the user's notes. 555 recorded files marked as arrived inside a project (72 new, 483 baseline).
+- **Found:** of 6,642 new files outside those projects, 6,604 sit in three other Desktop folders (`cv portfolio mohamed bouamlat` 2,873, `lygia` 2,871, `hallmark` 860). Only 38 arrived in Downloads, Pictures or loose on the Desktop. Those are the interesting ones to label, and GATE M2 needs at least 50.
+- User decision: `cv portfolio mohamed bouamlat` is a second folder of Portfolio (added; `Desktop/project` stays the main one). Open: `lygia` and `hallmark` (cloned from other people's repositories) are unregistered; proposal: the labelling tool (M2.2) skips them.
+- Next: M2.1 — attribution interfaces.
+
+### 2026-12-07 — M2.0a Basic registry tables
+- Built: migration 0005 + models `ProjectRow`, `ProjectPathRow`, `ProjectAliasRow` (spec §9; differences in architecture §5). A folder belongs to one project only (case-insensitive, accents included), at most one primary folder per project, an alias may be shared by projects but not repeated within one, paths and aliases are deleted with their project.
+- Tests: 8 new in `test_schema_projects.py` (up/down with data kept, each constraint). All non-`windows` tests pass; ruff clean. mypy not run (still blocked by Smart App Control). Migrated a temporary copy of the real database: row counts unchanged.
+- The live database gets the tables at the engine's next start (it migrates itself).
+- Known limits: nothing writes to these tables yet. Duplicate project names are not refused by the database; `magnet project add` (M2.0b) should check.
+- Next: M2.0b — `magnet project add/list/edit`, register the 3 Desktop projects, back-fill `files.in_project_path`.
+
+### 2026-12-07 — 7-day run reviewed; four fixes before GATE M1
+- Run 2026-11-29 → 12-07: CPU 0.78 % of a core over 38 h (89 % battery), peak memory 90 MB, 0 files missed vs disk, 0 exclusion leaks.
+- **Not continuous:** on 11-30 (08:45–20:53) and 12-02 (08:10–17:16) the engine never started. Smart App Control blocked SQLAlchemy's `_util_cy` `.pyd` at login (CodeIntegrity event 3077); under `pythonw` the error went nowhere and nothing retried. Window activity for those hours is lost; files were caught up later without context.
+- Built: (1) pure-Python SQLAlchemy via an import finder (D19); (2) failed background starts → `logs/startup.log` + retry in a new process (D19), exit code 4 when an engine already runs; (3) `engine/session_log.py`: unclean ends are split into Windows shutdowns / power loss and real crashes, using the System event log and awake time since the last sign of life; failed starts are counted too (report + viewer); (4) `.fdmdownload` (Free Download Manager) is a temp download name.
+- Real data: 16 starts = 1 clean stop, 12 ended by Windows, **2 crashes**: the autostart switch (11-29 14:10, known) and **11-29 21:20, unexplained**: the engine went silent while the PC stayed awake until sign-out at 22:47; no error in Magnet's log or Windows' logs. Restarting an engine that dies while running is still M6.6.
+- M1.20b data: 18 of 25 live downloads have `HostUrl`; the other 7 are 6 files in subfolders (torrent contents, by the look of it) and 1 `.fdmdownload`. Recommendation: drop M1.20b (user to decide).
+- Tests: 593 passed, ruff and import contracts clean. **mypy not run: Smart App Control now blocks its compiled module** (CI will run it). Real `pythonw` start with a broken config: attempts 1 and 2 logged, the second in a new process. Footprint (idle 1 / active 2.5 / after 0.5 min): steady 3.5 % (3.8 % on 11-29), 81 MB.
+- Live engine restarted on the new code at about 08:54 by ending the process → the report will show 1 more crash that is not a real one.
 
 ### 2026-11-29 — Local viewer (`magnet view`), pulled forward from M5 at the user's request
 - Built: `python -m magnet view` — read-only local web viewer for the 7-day run: **Overview** (recording state, uptime, health checks, counts, CPU/memory so far, latest new files, time per app today; refreshes every 30 s), **Files** (new files, or all incl. those that existed before Magnet; arrival time, folder, type, size, where it came from) + one file's history and origins, **Activity** (per day: time per app and a timeline of windows / idle / locked / asleep / paused / excluded), **Gate** (M1 gate checks; disk comparison on demand). `api/viewer_data.py` (queries on a `mode=ro` connection) + `api/viewer.py` (stdlib `http.server`, no new dependency, no JavaScript). Gate checks moved from the script to `engine/gate.py` (script now thin).

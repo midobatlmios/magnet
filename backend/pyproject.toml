@@ -98,7 +98,8 @@ strict_equality = true
 extra_checks = true
 
 # ---------------------------------------------------------------- import-linter
-# Attribution must stay a pure function: no Windows, DB, collectors or I/O modules.
+# Attribution must stay a pure function: no Windows, DB, disk, clock or randomness.
+# (pathlib stays allowed for PureWindowsPath, which never touches the disk.)
 [tool.importlinter]
 root_package = "magnet"
 include_external_packages = true
@@ -108,6 +109,9 @@ name = "attribution is pure"
 type = "forbidden"
 source_modules = ["magnet.attribution"]
 forbidden_modules = [
-    "magnet.collectors", "magnet.database", "magnet.files", "magnet.origin",
-    "magnet.api", "magnet.desktop", "sqlalchemy",
+    "magnet.api", "magnet.collectors", "magnet.core.clock", "magnet.core.config",
+    "magnet.database", "magnet.desktop", "magnet.engine", "magnet.evaluation", "magnet.files",
+    "magnet.origin", "magnet.privacy", "magnet.projects", "magnet.search", "magnet.sessions",
+    "sqlalchemy", "sqlite3", "ctypes", "msvcrt", "winreg", "win32api",
+    "os", "io", "shutil", "subprocess", "socket", "time", "datetime", "random", "secrets",
 ]

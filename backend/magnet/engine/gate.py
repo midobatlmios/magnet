@@ -20,6 +20,8 @@ from magnet.core.config import Settings
 from magnet.database.repositories import files as files_repo
 from magnet.database.repositories.exclusions import load_exclusion_set
 from magnet.engine.engine import FOOTPRINT_FILE, FOOTPRINT_S
+from magnet.engine.session_log import PowerEvent, ended_by_windows, read_power_events
+from magnet.launch import STARTUP_LOG
 
 MAX_STEP_S = 2.5 * FOOTPRINT_S  # a longer gap = machine asleep or engine off: not counted
 
@@ -57,17 +59,41 @@ def read_footprint(data_dir: Path) -> list[dict[str, Any]]:
     return out
 
 
-def runs(con: sqlite3.Connection) -> dict[str, int]:
-    events = [
-        r[0]
-        for r in con.execute(
-            "SELECT event FROM context_log WHERE event IN ('engine_start', 'engine_stop') "
-            "ORDER BY ts, id"
-        )
-    ]
-    starts = events.count("engine_start")
-    crashes = sum(1 for a, b in itertools.pairwise(events) if a == b == "engine_start")
-    return {"starts": starts, "clean_stops": events.count("engine_stop"), "crashes": crashes}
+def runs(
+    con: sqlite3.Connection,
+    lines: list[dict[str, Any]] | None = None,
+    power: list[PowerEvent] | None = None,
+) -> dict[str, int]:
+    """Starts and how each run ended: clean stop, ended by Windows, or a crash."""
+    marks = con.execute(
+        "SELECT ts, event FROM context_log WHERE event IN ('engine_start', 'engine_stop') "
+        "ORDER BY ts, id"
+    ).fetchall()
+    shutdowns = crashes = 0
+    for (start, a), (next_start, b) in itertools.pairwise(marks):
+        if not a == b == "engine_start":
+            continue
+        (last_row,) = con.execute(
+            "SELECT MAX(ts) FROM context_log WHERE ts >= ? AND ts < ?", (start, next_start)
+        ).fetchone()
+        alive = [r["ts"] for r in lines or [] if start <= r["ts"] < next_start]
+        if ended_by_windows(max([last_row or start, *alive]), next_start, power or []):
+            shutdowns += 1
+        else:
+            crashes += 1
+    events = [m[1] for m in marks]
+    return {
+        "starts": events.count("engine_start"),
+        "clean_stops": events.count("engine_stop"),
+        "windows_shutdowns": shutdowns,
+        "crashes": crashes,
+    }
+
+
+def failed_starts(data_dir: Path) -> int:
+    """Background starts that failed and were retried (``magnet/launch.py``)."""
+    path = data_dir / "logs" / STARTUP_LOG
+    return len(path.read_text(encoding="utf-8").splitlines()) if path.exists() else 0
 
 
 def missed(settings: Settings, db_url: str) -> dict[str, int]:
@@ -152,11 +178,13 @@ def ro_urls(settings: Settings) -> tuple[str, str]:
 
 def full_report(settings: Settings, *, scan_disk: bool = True) -> dict[str, Any]:
     uri, db_url = ro_urls(settings)
+    lines = read_footprint(settings.data_dir)
     con = sqlite3.connect(uri, uri=True)
     try:
         return {
-            "runs": runs(con),
-            "footprint": footprint(read_footprint(settings.data_dir)),
+            "runs": runs(con, lines, read_power_events())
+            | {"failed_starts": failed_starts(settings.data_dir)},
+            "footprint": footprint(lines),
             "missed_vs_rescan": missed(settings, db_url) if scan_disk else None,
             "exclusion_leaks": exclusion_leaks(con, db_url),
             "downloads": downloads(con),
