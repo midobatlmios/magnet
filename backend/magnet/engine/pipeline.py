@@ -11,7 +11,8 @@ exists now it gathers, in this order:
    files (reading would download them);
 
 then submits **one** write command: file record + event + origins in a single
-transaction (step 8). Attribution (M3) will hook in here.
+transaction (step 8), with the file's first decision when ``attribute`` is given
+(M3.11b, D37). A failed decision is logged and leaves the file recorded without one.
 """
 
 from __future__ import annotations
@@ -60,6 +61,7 @@ class PipelineStats:
     vanished: int = 0  # gone before it could be read
     bursts: int = 0
     errors: int = 0
+    decision_errors: int = 0  # the file was recorded, its decision failed
 
 
 class FilePipeline:
@@ -75,6 +77,7 @@ class FilePipeline:
         metadata: Callable[[str], FileMetadata | None] = read_metadata,
         zone: Callable[[str], ZoneInfo | None] = read_zone_identifier,
         exif: Callable[[str], ExifInfo | None] = read_exif,
+        attribute: Callable[[Session, int], object] | None = None,
     ) -> None:
         self._queue = queue
         self._privacy = privacy
@@ -85,6 +88,7 @@ class FilePipeline:
         self._metadata = metadata
         self._zone = zone
         self._exif = exif
+        self._attribute = attribute
         self.stats = PipelineStats()
 
     def handle(self, obs: FileObservation) -> Future[object] | None:
@@ -141,9 +145,22 @@ class FilePipeline:
         self.stats.recorded += 1
 
         def store(s: Session) -> int:
-            return repo.record_present(s, facts, kind, source)
+            file_id = repo.record_present(s, facts, kind, source)
+            if self._attribute is not None:
+                self._decide(s, file_id, self._attribute)
+            return file_id
 
         return self._queue.submit(store)
+
+    def _decide(
+        self, s: Session, file_id: int, attribute: Callable[[Session, int], object]
+    ) -> None:
+        try:
+            with s.begin_nested():  # a failure undoes the decision only, not the file
+                attribute(s, file_id)
+        except Exception:
+            self.stats.decision_errors += 1
+            log.exception("attribution failed", extra={"file_id": file_id})
 
     def _facts(self, obs: FileObservation, path: str) -> repo.FileFacts | None:
         meta = self._metadata(path)

@@ -3,10 +3,138 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.19, M1.21–M1.24 done (M1.20 dropped; M1.20b deferred)
-**Next up:** 2-3 more days of normal use with the D19 fixes, then GATE M1 (not signed off yet). Meanwhile M2 started (user OK, 2026-12-07): M2.0a to M2.7 done; GATE M2 waits for 50 separate answers and a saved baseline run. M3 started (user OK, 2026-12-08): M3.1 to M3.4 done (registry complete), M3.5 next; the user labels files meanwhile
+**Current position:** M0 signed off by the user · M1.1–M1.19, M1.21–M1.24 done (M1.20 dropped; M1.20b deferred) · M2.0a–M2.7 done · M3.1–M3.14 and M3.11b done; GATE M3 open
+**Next up:** 2-3 more days of normal use with the D19 fixes, then GATE M1 (not signed off yet). Meanwhile M2 started (user OK, 2026-12-07): M2.0a to M2.7 done; GATE M2: 135 answers given (2026-12-13), waits for a saved baseline run and sign-off. M3 started (user OK, 2026-12-08): M3.1 to M3.14 done (registry, sessions, window matching, evidence, scoring, decision rule, explanations, attribution tables, learning, re-attribution, live decisions, first tuning), GATE M3 next (needs labelled files that belong to a project); the user labels files meanwhile
 
 ---
+
+### 2026-12-13 — M3.14 Tune in replay (first pass)
+- The user labelled 206 files (135 separate answers): **all "no project"**, confirmed by the user ("just random stuff"). No labelled file outside a project folder belongs to a project yet.
+- First measure, `magnet-1` with `families-1`/`windows-1`: 27 automatic decisions, **all wrong** (25 TRM Website, 2 Portfolio). Baseline: also wrong ones, mainly screenshots of the client's site.
+- Causes: 17 decided by recent file changes alone (11–60 changes in 15 minutes in a busy project folder, family S at its 0.60 cap = exactly the auto limit); the others by that plus the client's site (Technique Résistances Maroc) open in Firefox.
+- Tuned (D38): S capped at 0.40, browser page words 0.30. **After: 1 automatic decision on the 135 answers (still wrong; VS Code had the TRM project open seconds before an unrelated download, which is real evidence and kept), 134 to the inbox.** Invented files unchanged: 92.3 %, 0 ambiguous assigned, 0 clear missed.
+- **GATE M3's precision cannot be shown yet**: precision needs automatic decisions on files that belong to a project, and none of the labelled ones do (files inside project folders are left out on purpose, D1a). `evaluate.py` says "not proven".
+- Inbox: 13.7 files per active day over 15 days (target 10 or fewer); unattributed files can be dismissed in bulk (M5).
+- Run not saved (`scripts\evaluate.py --save` is the user's step for GATE M2).
+- Files changed: backend/magnet/attribution/families.py, windows.py, docs/*
+- Tests: 954 passed, ruff, mypy and import contracts clean.
+- Gate status: GATE M3 open. Three of four conditions met (every decision explained; ambiguous invented files to the inbox; reviews never alter decisions); precision on the labelled set waits for labelled files that belong to a project.
+- Next: label new files as they come (`scripts\label.py`), especially downloads and screenshots made for a project; tune again; then GATE M3.
+
+### 2026-12-13 — Flaky lock test fixed
+- `test_lock::test_lock_freed_when_holder_crashes` failed now and then (2 of 4 runs alone). Cause: the test killed the lock holder and took the lock at once, but `TerminateProcess` only starts the ending, the test waited for the launcher process instead of the holder, and Windows frees a dead process's file locks "depending on available system resources" (LockFileEx docs).
+- Fix, in the test only: wait until the holder has really ended, then allow up to 5 s for Windows to free the lock. The product is not affected: the engine starts at login, not right after a crash, and a lock freed late only gives one "already running".
+- Tests: that test 25 times in a row, 25 passed; the lock tests all pass.
+- Files changed: backend/tests/unit/test_lock.py, docs/progress.md
+
+### 2026-12-13 — M3.11b Live decisions (added task, user OK)
+- Built: `engine/decisions.py` `LiveAttribution`, given to `FilePipeline` by the engine. Each file is decided by `MagnetEngine` when it is first recorded, and the decision is written in the same transaction as the file (spec §5.3 step 8). Rules in D37.
+- A failed decision never costs the file: it runs in a savepoint, is logged, and counted in `decision_errors`; the file stays recorded.
+- Not decided: later changes of a file, the first-run baseline, a file that already has a decision. Rescan and startup finds are decided (to the inbox unless their folder decides).
+- Live and replay see the same inputs, so replaying a file gives exactly the stored decision (tested).
+- **Takes effect at the engine's next start** (with migrations 0006–0009). Files recorded before then stay without a decision: `reattribute` only replays existing decisions.
+- Files changed: backend/magnet/engine/decisions.py, pipeline.py, engine.py, backend/tests/unit/test_live_decisions.py, docs/*
+- Tests: 954 passed (8 new: a download decided with the window in front, replay gives the same decision, only the first record, baseline never, rescan finds, a failing decision keeps the file and undoes only its own writes, no projects), ruff, mypy and import contracts clean.
+- **Timed on a copy of the real database** (copied read-only while the engine ran, upgraded to 0009, deleted again): every one of the 7,245 non-baseline files decided exactly as `LiveAttribution` does, each undone afterwards. **About 15 ms per file** (median 14.6 ms, 95th percentile 23 ms, max 98 ms; CPU median 15.6 ms). At this PC's rate (about 500 new files a day since 2026-11-29) that is under 10 s of CPU a day, far inside the D18 budget (2 % of one core is about 1,700 s a day). A burst of 50 files costs under a second.
+- Outcomes on those files: 3,350 auto (Portfolio 2,907, TRM Website 235, Magnet 208, nearly all saved inside the project folder), 16 unsure, 3,879 unattributed. Not judged: no labels yet.
+- Gate status: GATE M1 still open; the footprint after the restart confirms the cost in real use.
+- Known limits: projects and reviews are read again for every file (fine for a few files a minute; cache them if the footprint says so).
+- Next: M3.14 — tune in replay (needs the labels).
+
+### 2026-12-13 — M3.13 Re-attribution
+- Built: `engine/reattribute.py` (`reattribute()`: decides again the current, unreviewed decisions, by default those of another engine version; a different answer becomes a new row, the old one is kept and points to it) and `python -m magnet reattribute [--all] [--dry-run]` (runs through the engine's command files when it is running, D20; `--dry-run` only counts, from a read-only connection, and shows how outcomes would move). Rules in D36.
+- Same view as the first decision: what Magnet knew at the arrival, the same context delay, reviews made before the arrival only.
+- Files changed: backend/magnet/engine/reattribute.py, commands.py, backend/magnet/cli.py, backend/tests/unit/test_reattribute.py, docs/*
+- Tests: 946 in total (7 new: old engine's decision decided again as a new row, old row unchanged; this engine's left alone unless `--all`, then unchanged; reviewed never replayed; dry run writes nothing; the original context delay kept; CLI without a database and on an empty one). Ruff, mypy and import contracts clean.
+- **`test_lock::test_lock_freed_when_holder_crashes` is flaky:** it failed in this run and once alone, and passed in others. It kills a process holding the lock and takes the lock at once; on Windows the killed process's handle can take a moment to close. Lock code untouched since M1; to fix separately.
+- Gate status: n/a
+- Known limits: all in one transaction, which holds the writer while it runs; fine for the few decisions there will be at first, to batch if it gets slow. There are no stored decisions until M3.11b.
+- Next: M3.14 — tune in replay.
+
+### 2026-12-13 — M3.12 Learned associations
+- Built: `attribution/learning.py` (`learn(reviews, as_of)`: domain and file-name-word associations with agreeing and disagreeing counts) and `engine/learned.py` (`load_facts`: what each review says, from the database; works on older databases and snapshots without the table). Replay now passes the reviews to `build_inputs`, which learns from those made **before each file's arrival** only and sets `learned_as_of` (D5). Rules in D35.
+- **Decision: window patterns are not learned**, because they are pieces of window titles and would outlive the 30-day retention (D2). The spec lists them; the user can overrule this.
+- Associations are computed from reviews, not stored: the spec's `learned_associations` table (visible and deletable) waits for the settings page (M5).
+- No reviews exist yet, so replay results are unchanged for now.
+- Files changed: backend/magnet/attribution/learning.py, families.py (`hosts`, `name_tokens` made public), backend/magnet/engine/learned.py, inputs.py, backend/magnet/evaluation/replay.py, backend/tests/unit/test_learning.py, docs/*
+- Tests: 939 passed (10 new: what one review teaches, words that cancel out, "no project" counts against, newest review per file, nothing from the arrival on, order of reviews does not matter and the cap holds (property tests), a learned word reaches the engine, reviews read from the database with merges and skips, old database), ruff, mypy and import contracts clean.
+- Gate status: n/a
+- Known limits: learned words are unweighted (a word in one file name counts like the domain). Not used live until M3.11b.
+- Next: M3.13 — re-attribution.
+
+### 2026-12-13 — M3.11 Attributions and reviews tables
+- Built: migration 0009 (`attributions`, `reviews`; spec §9 plus `learned_as_of`, `has_titles`), `database/repositories/attributions.py` (`add`, `current`, `history`, `review`, `latest_review`, `current_project`) and `engine/decisions.py` (`store`, `load`: decision ↔ row). Rules in D34.
+- Append-only: a new decision adds a row and links the old one (`superseded_by`); **a reviewed decision is never replaced**; a later review is a new row and the newest counts. Wrong reviews are refused ("correct" naming another project, a skipped review naming one).
+- Retention (from M3.10): stored decisions older than 30 days lose their window titles (`decision_titles` in the retention result, health and `magnet status`); each row is visited once; an unreadable one does not stop the job.
+- **Found a gap in the roadmap:** nothing makes the running engine decide new files and store them. Added as **M3.11b Live decisions**, which needs the user's OK because it changes the engine running for GATE M1.
+- **The live database is now behind by four migrations (0006–0009).** Nothing changes until the engine restarts; then it updates by itself.
+- Files changed: backend/magnet/database/models.py, migrations/versions/0009_attributions_reviews.py, repositories/attributions.py, backend/magnet/engine/decisions.py, health.py, status_report.py, backend/magnet/privacy/retention.py, backend/tests/unit/test_attributions.py, docs/*
+- Tests: 929 passed (14 new: migration up and down keeps other data, constraints, round trip, superseding chain, reviewed decisions kept, reviews appended, review rules, merged projects, retention old/new/unreadable), ruff, mypy and import contracts clean.
+- Gate status: n/a
+- Known limits: no command shows or reviews decisions yet (inbox M5). Not tried on a copy of the real database: the tables are empty until M3.11b.
+- Next: M3.12 — learned associations.
+
+### 2026-12-13 — M3.10 Explanations
+- Built: `attribution/explanations.py`. `to_json()` / `from_json()`: the whole decision as stored data (outcome, engine version, the four checks, every candidate with its score and all its items, the counted one per family marked; format number 1). `redact_titles()` clears every window title in it and says how many; reasons stay. `explain()` turns a decision into sentences: "Assigned to Atlas (0.92).", one sentence per counted family, strongest first ("Code had it open when it arrived (atlas-web) (direct, 0.85)."), the failed checks ("Left to you: another project is too close."), up to two runners-up.
+- **Moved to M3.11:** wiring the retention job (`redact_batch`) to stored decisions. There is no `attributions` table yet; M3.11 creates it and wires `redact_titles` in.
+- Files changed: backend/magnet/attribution/explanations.py, backend/tests/unit/test_explanations.py, docs/*
+- Tests: 8 new (round trip of assigned, unsure and empty decisions; any title round-trips and is cleared (property test); counted items; sentences per outcome, with and without titles, unknown project), with the attribution tests; ruff, mypy and import contracts clean. Full suite after M3.11.
+- Gate status: n/a
+- Known limits: English only. Sentences are for the command line now and the UI in M5; the wording may change there.
+- Next: M3.11 — attributions and reviews tables.
+
+### 2026-12-13 — M3.9 Four-check decision rule
+- Built: `attribution/decision.py`: `checks()` (strength ≥ 0.60, margin ≥ 0.20, not ambient-only, no decisive contradiction), `outcome()` (auto only if all pass; else unsure from 0.25, else unattributed) and `MagnetEngine` (evidence → scores → checks; one window resolver per registry). Rules in D33.
+- `MagnetEngine` is now **the current engine** in `evaluation/evaluate.py` (`ENGINES`), so `scripts\evaluate.py` uses it by default and the accuracy guard (D26) checks it. The accepted bar is still `baseline-1`'s: raising it (`--fixtures --accept`) is left to the user.
+- Invented files, first run: 85.7% precision, 1 ambiguous assigned, 1 clear missed. Two causes fixed: a file inside a project folder failed the margin when another project's IDE was in front (now decisive, D33); after a pause, the window before it was still taken as in front (now forgotten after pause, sleep and stop, D32 changed). **After: 92.3% (12 of 13), 0 ambiguous assigned, 0 clear missed** (baseline 55.6%, 6, 3).
+- Left for M3.14: `chat-picture-while-working`, a chat app's picture saved while VS Code was in front, is assigned to that project.
+- Files changed: backend/magnet/attribution/decision.py, families.py, backend/magnet/evaluation/evaluate.py, backend/tests/unit/test_decision.py, test_evidence.py, docs/*
+- Tests: 907 passed (13 new, among them a property test: auto exactly when all four checks pass, else unsure exactly from 0.25), ruff, mypy and import contracts clean.
+- Gate status: n/a (GATE M3 after M3.14)
+- Known limits: not run on the real database yet (no labels to judge it; M3.14). Decisions are not stored yet (M3.11).
+- Next: M3.10 — explanations.
+
+### 2026-12-13 — M3.8 Scoring (noisy-OR)
+- Built: `attribution/scoring.py` (version `scoring-1`): `score()` takes the strongest item per family, multiplies it by the family weight from `AttributionSettings` and joins the families with a noisy-OR, `1 - prod(1 - w * s)`; `candidates()` scores every project on its own evidence and returns those above 0, best first (equal scores: lower id first), with all their items kept for the explanation.
+- No normalization: a project's score depends only on its own evidence. One weak candidate (0.3) stays at 0.3.
+- Files changed: backend/magnet/attribution/scoring.py, backend/tests/unit/test_scoring.py, docs/*
+- Tests: 894 in total (12 new). Hypothesis tests ("done when"): score always in [0, 1]; more evidence, a stronger item or a bigger weight never lowers it; another project's evidence never changes it. Ruff, mypy and import contracts clean.
+- **Two older tests failed once in the full run** (`test_file_watcher_disk::test_create_modify_rename_delete`, `test_lock::test_lock_freed_when_holder_crashes`) and passed when run again alone. Both are about timing on the real disk and processes, not touched here; watch whether they fail again.
+- Gate status: n/a (GATE M3 after M3.14)
+- Known limits: the score treats families as independent witnesses, which they are not always (D and S often come from the same window). Weights stay at 1.0 until tuning (M3.14).
+- Next: M3.9 — four-check decision rule.
+
+### 2026-12-13 — M3.7 Evidence families O, D, S, L, F
+- Built: `attribution/families.py` (one function per family) and `attribution/evidence.py` (`gather()`: all evidence for one file, per project, by family and strongest first; `strongest()` per family). Rules and starting strengths in D32. Pure: no clock, disk or database (import contract kept).
+- O: inside a project folder 1.0; address on the project repository 0.85 (also `codeload.github.com`, `raw.githubusercontent.com`), on its domain 0.80. D: window in front at arrival as `windows.py` resolves it, nearby windows (±30 s) × 0.75, screenshot window in full. S: time in front and file changes in the last 15 min, half-life 5 min, at most 0.6. L: 0.3 → 0.8 with agreeing reviews (domain, file-name word, title phrase). F: 0.5.
+- **Decided (roadmap question): `git status` is not added.** All projects are in a watched folder, so it would only repeat file changes Magnet already records, and it means starting Git on other people's code (D28).
+- **Not used: Windows Recent items.** M1.17 built the reader, but nothing records Recent items per file yet, and the engine may not read the disk. Needs a task of its own (record them with the file, like origins) if replay shows Photoshop or Office files going unattributed.
+- Files found by a rescan or at startup get no D, S, F or title-based L: their time is only when Magnet noticed them.
+- Reasons never hold a window title or a full address: titles go in `window_title` (D2a), addresses are shown as the alias they matched.
+- Files changed: backend/magnet/attribution/families.py, evidence.py, types.py (`strongest_per_family` shared), backend/tests/unit/test_evidence.py, docs/*
+- Tests: 882 passed (37 new: each rule, nested folders, accents, look-alike folders and repositories, broken addresses, locked and idle time, windows after the arrival, polls counted once, session strength always in [0, 0.6] (property test), learned strength rising and capped, rescan files), ruff, mypy and import contracts clean.
+- Gate status: n/a (GATE M3 after M3.14)
+- Known limits: nothing uses the evidence yet (scoring M3.8, decision M3.9). Not tried on the real database: without scoring there is nothing to measure; M3.8/M3.9 will run it in replay. A learned window pattern is matched as a phrase in the title; M3.12 decides what it stores. Strengths are untuned.
+- Next: M3.8 — scoring (noisy-OR).
+
+### 2026-12-09 — M3.6 Window → project resolution
+- Built: `attribution/windows.py` (rules and starting strengths in D31): VS Code family, JetBrains, full paths in any title, File Explorer, browsers (repository, words), other apps (words). Returns every matching project; `single_project()` takes one only if it is strictly strongest.
+- Sessions use it: `refresh_with_registry()` reads the current projects on every run and rebuilds all sessions when the registry or the rules changed. This settles the M3.5 limit.
+- Survey of the real log first (counts and title shapes): VS Code uses the default title; Windows Terminal shows no paths (`cmd.exe`, `wsl.exe`); File Explorer shows folder names only; the Claude app is always titled "Claude".
+- Real data (a copy, deleted again): 913 of 12,852 window records resolve to a project, no ties. Firefox 685 (by page title words, mostly TRM Website), VS Code 195, File Explorer 33. 24 of 124 sessions get a project: TRM Website 3.7 h, Portfolio 0.4 h, Magnet 0.2 h of 47 h of sessions.
+- **Finding:** work on Magnet happens mostly in the Claude app, whose title never names a project, so it is almost invisible here. Tray focus (family F, M5.8) or recent file activity in the project (family S, M3.7) has to carry it.
+- Tests: 845 passed (24 new: every rule, look-alike names, accents, paths with spaces, nested project folders, ties; sessions rebuilt after a registry change), ruff, mypy and import contracts clean.
+- Known limits: JetBrains is built from its documented title format, not seen on this PC. A customised `window.title` in VS Code is not understood. Terminal titles help only if the prompt puts the path there. Browser words are weak and can be wrong (a page that only mentions a project).
+- Next: M3.7 — evidence families O, D, S, L, F.
+
+### 2026-12-09 — M3.5 Sessions
+- Built: migration 0008 (`activity_sessions`, `session_projects`) and `sessions/manager.py` (rules in D30): `derive_sessions()` (pure) splits the context log into sessions that end at idle, lock, sleep, pause or engine stop; `refresh()` keeps sessions that are final and rebuilds the rest; `SessionJob` runs it in the engine at start and every 5 minutes, through the writer.
+- Projects per session: time share of the window in front and time-weighted confidence, from a resolver. No resolver exists yet (M3.6), so `session_projects` stays empty until then.
+- Tried on a copy of the real database (deleted again): 124 sessions from 2026-11-29 to today, built in 0.5 s; the next refresh took 0.02 s. Ended by idle 59, sleep 29, stop 18, lock 17, 1 open. Median 8 min, longest 3.3 h; 28 shorter than a minute.
+- **The live database is still at 0005**: the running engine gets the tables and the job at its next start, and then builds all sessions once by itself.
+- Tests: 821 passed (19 new, among them a property test: refreshing in steps gives the same sessions and projects as one full rebuild), ruff, mypy and import contracts clean.
+- Known limits: an engine that dies ends its session at its last record, which can be much earlier than the real end (the heartbeat is not in the log). Very short sessions (unlock and lock again) are kept; whether history (M4.6) hides or merges them is decided there. When the registry changes, sessions are not rebuilt yet: wire `full=True` with M3.6.
+- Next: M3.6 — window → project resolution.
 
 ### 2026-12-08 — M3.4 Registry commands (rest)
 - Built: `magnet project root add | remove | list` (where to look), `project discover` without a folder (uses those), `project discover --ask` (for each find: add, always ignore, not now), `project ignore [FOLDER] [--remove]`, `project merge FROM INTO [--yes]` (D29). Stage was already in `project edit --stage`.

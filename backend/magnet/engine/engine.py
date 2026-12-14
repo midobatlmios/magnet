@@ -13,7 +13,8 @@ Start order (each step relies on the ones before it):
    between them; then the periodic rescanner (M1.14);
 8. window collector (hooks M1.5 + poll M1.6) and idle detector (M1.7);
 9. timers: housekeeping (pause markers, abandoned downloads, CLI commands), heartbeat, and
-   title retention (M1.22: once at start, then hourly), and the health snapshot
+   title retention (M1.22: once at start, then hourly), activity sessions (M3.5: once at
+   start, then every 5 minutes), and the health snapshot
    in ``status.json`` read by ``magnet status`` (M1.23, every 10 s).
 
 ``stop()`` runs in reverse; every step is guarded so one failing part cannot
@@ -60,12 +61,15 @@ from magnet.database.repositories.exclusions import load_exclusion_set
 from magnet.database.write_queue import WriteQueue
 from magnet.engine import health
 from magnet.engine.commands import CommandInbox
+from magnet.engine.decisions import LiveAttribution
+from magnet.engine.inputs import load_projects
 from magnet.engine.pipeline import FilePipeline
 from magnet.files.stability import StabilityGate
 from magnet.origin.screenshot import ForegroundHistory
 from magnet.privacy.pause import PauseControl
 from magnet.privacy.redaction import PrivacyFilter
 from magnet.privacy.retention import RETENTION_INTERVAL_S, RetentionJob
+from magnet.sessions.manager import SESSIONS_INTERVAL_S, SessionJob
 
 log = get_logger(__name__)
 
@@ -110,6 +114,7 @@ class EngineParts:
     threads: list[PeriodicThread] = field(default_factory=list)
     hooks: WinEventHookThread | None = None
     retention: RetentionJob | None = None
+    sessions: SessionJob | None = None
     commands: CommandInbox | None = None
 
 
@@ -196,6 +201,20 @@ class MagnetEngine:
                     run_immediately=True,
                 ).start()
             )
+            p.sessions = SessionJob(
+                p.queue,
+                self.clock,
+                idle_threshold_ms=s.idle_threshold_s * 1000,
+                load_projects=load_projects,
+            )
+            p.threads.append(
+                PeriodicThread(
+                    p.sessions.run,
+                    SESSIONS_INTERVAL_S,
+                    name="magnet-sessions",
+                    run_immediately=True,
+                ).start()
+            )
             p.threads.append(
                 PeriodicThread(
                     self._log_footprint,
@@ -232,7 +251,14 @@ class MagnetEngine:
             self._folder_api, s.watched_known_folders, s.extra_watched_folders
         )
         roots = [str(f.path) for f in watch_roots(p.folders)]
-        p.pipeline = FilePipeline(p.queue, privacy, p.folders, pause=pause, history=p.history)
+        p.pipeline = FilePipeline(
+            p.queue,
+            privacy,
+            p.folders,
+            pause=pause,
+            history=p.history,
+            attribute=LiveAttribution(s.idle_threshold_s * 1000, self.clock),
+        )
         p.tracker = DownloadTracker()
         p.gate = StabilityGate(
             p.pipeline.handle,

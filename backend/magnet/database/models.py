@@ -14,6 +14,7 @@ from enum import StrEnum
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -391,3 +392,158 @@ class ProjectMergeRow(Base):
     merged_at: Mapped[int] = mapped_column(Integer)
 
     __table_args__ = (CheckConstraint("project_id != into_id", name="not_itself"),)
+
+
+# ------------------------------------------------------------------ M3.5 sessions
+
+
+class SessionEndReason(StrEnum):
+    """Why an activity session ended (spec §9; ``pause`` and ``stop`` added, D30)."""
+
+    IDLE = "idle"
+    LOCK = "lock"
+    SLEEP = "sleep"
+    SWITCH = "switch"  # reserved: not produced yet (D30)
+    PAUSE = "pause"  # recording paused by the user
+    STOP = "stop"  # engine stopped or ended without a stop marker
+
+
+class ActivitySessionRow(Base):
+    """A continuous period of work, derived from ``context_log`` (spec §4.5, D30).
+
+    Derived data: ``sessions/manager.py`` deletes and rebuilds recent rows. An open
+    session has no ``ended_at`` and no ``end_reason``.
+    """
+
+    __tablename__ = "activity_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    started_at: Mapped[int] = mapped_column(Integer)
+    ended_at: Mapped[int | None] = mapped_column(Integer)
+    end_reason: Mapped[SessionEndReason | None] = mapped_column(
+        _enum(SessionEndReason, "session_end_reason")
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "(ended_at IS NULL AND end_reason IS NULL) "
+            "OR (ended_at IS NOT NULL AND end_reason IS NOT NULL AND ended_at >= started_at)",
+            name="end",
+        ),
+        Index("ix_activity_sessions_started_at", "started_at"),
+    )
+
+
+class SessionProjectRow(Base):
+    """A project worked on in a session: ``share`` of the session's time, ``confidence``
+    of the window resolution (time-weighted mean)."""
+
+    __tablename__ = "session_projects"
+
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("activity_sessions.id", ondelete="CASCADE"), primary_key=True
+    )
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), primary_key=True)
+    share: Mapped[float] = mapped_column(Float)
+    confidence: Mapped[float] = mapped_column(Float)
+
+    __table_args__ = (
+        CheckConstraint("share > 0 AND share <= 1", name="share"),
+        CheckConstraint("confidence > 0 AND confidence <= 1", name="confidence"),
+        Index("ix_session_projects_project_id", "project_id"),
+    )
+
+
+class AttributionOutcome(StrEnum):
+    """Stored form of ``attribution.Outcome`` (spec §9)."""
+
+    AUTO = "auto"
+    UNSURE = "unsure"
+    UNATTRIBUTED = "unattributed"
+    EXCLUDED = "excluded"
+
+
+class AttributionRow(Base):
+    """One decision about one file (spec §9, D34). Append-only.
+
+    A new decision for the same file adds a row and links the old one to it through
+    ``superseded_by``; nothing else in a row ever changes, except that retention clears
+    window titles inside ``candidates_json`` (``has_titles``, D2a). ``project_id`` is the
+    project as it was decided: read it through ``projects.merge.merged()`` (D29).
+    ``candidates_json`` holds the whole explanation (``attribution.explanations.to_json``).
+    """
+
+    __tablename__ = "attributions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("files.id", ondelete="RESTRICT"))
+    outcome: Mapped[AttributionOutcome] = mapped_column(
+        _enum(AttributionOutcome, "attribution_outcome")
+    )
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"))
+    score: Mapped[float] = mapped_column(Float)
+    margin: Mapped[float] = mapped_column(Float)
+    candidates_json: Mapped[str] = mapped_column(Text)
+    checks_json: Mapped[str | None] = mapped_column(Text)
+    engine_version: Mapped[str] = mapped_column(String(200))
+    context_as_of: Mapped[int] = mapped_column(Integer)
+    learned_as_of: Mapped[int | None] = mapped_column(Integer)
+    decided_at: Mapped[int] = mapped_column(Integer)
+    has_titles: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    superseded_by: Mapped[int | None] = mapped_column(
+        ForeignKey("attributions.id", ondelete="RESTRICT")
+    )
+
+    __table_args__ = (
+        CheckConstraint("(outcome = 'auto') = (project_id IS NOT NULL)", name="project"),
+        CheckConstraint("score >= 0 AND score <= 1", name="score"),
+        CheckConstraint("margin >= 0 AND margin <= 1", name="margin"),
+        CheckConstraint("superseded_by IS NULL OR superseded_by > id", name="newer"),
+        Index("ix_attributions_file_id", "file_id"),
+        Index(
+            "ix_attributions_current",
+            "file_id",
+            sqlite_where=text("superseded_by IS NULL"),
+        ),
+        Index("ix_attributions_project_id", "project_id"),
+        Index(
+            "ix_attributions_titled",
+            "context_as_of",
+            sqlite_where=text("has_titles = 1"),
+        ),
+    )
+
+
+class ReviewVerdict(StrEnum):
+    CORRECT = "correct"
+    INCORRECT = "incorrect"
+    SKIPPED = "skipped"
+
+
+class ReviewVia(StrEnum):
+    INBOX = "inbox"
+    SAMPLE = "sample"
+    SEARCH = "search"
+
+
+class ReviewRow(Base):
+    """What the user said about a decision (spec §9). Append-only: a later review of
+    the same decision is a new row, the newest one counts. ``correct_project_id`` null
+    means "no project"; it is always null when skipped."""
+
+    __tablename__ = "reviews"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    attribution_id: Mapped[int] = mapped_column(ForeignKey("attributions.id", ondelete="RESTRICT"))
+    verdict: Mapped[ReviewVerdict] = mapped_column(_enum(ReviewVerdict, "review_verdict"))
+    correct_project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"))
+    reviewed_at: Mapped[int] = mapped_column(Integer)
+    via: Mapped[ReviewVia] = mapped_column(_enum(ReviewVia, "review_via"))
+
+    __table_args__ = (
+        CheckConstraint(
+            "verdict != 'skipped' OR correct_project_id IS NULL", name="skipped_no_project"
+        ),
+        Index("ix_reviews_attribution_id", "attribution_id"),
+        Index("ix_reviews_reviewed_at", "reviewed_at"),
+    )

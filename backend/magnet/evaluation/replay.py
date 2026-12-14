@@ -17,6 +17,7 @@ from magnet.attribution import (
 from magnet.core.errors import MagnetError
 from magnet.database.models import FileRow
 from magnet.engine.inputs import build_inputs, load_projects
+from magnet.engine.learned import load_facts
 
 
 class ReplayError(MagnetError):
@@ -46,6 +47,7 @@ def cases(
 ) -> Iterator[Case]:
     """Inputs for each file (public IDs), in the order given."""
     projects = load_projects(session)
+    reviews = load_facts(session)
     for public_id in files:
         row = session.scalars(select(FileRow).where(FileRow.public_id == public_id)).first()
         if row is None:
@@ -58,6 +60,7 @@ def cases(
             idle_threshold_ms=idle_threshold_ms,
             settings=settings,
             context_delay_ms=context_delay_ms,
+            reviews=reviews,
         )
         yield Case(public_id, built.inputs, built.redacted_titles)
 

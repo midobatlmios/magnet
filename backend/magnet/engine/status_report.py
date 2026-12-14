@@ -195,7 +195,10 @@ def _component_detail(key: str, c: dict[str, Any]) -> str:
         case "retention":
             if c.get("last_run_ms") is None:
                 return "not run yet"
-            return f"last pass cleared {n('context_titles')} + {n('screenshot_titles')} titles"
+            cleared = f"{n('context_titles')} + {n('screenshot_titles')}"
+            if c.get("decision_titles") is not None:  # older engines did not report it
+                cleared += f" + {n('decision_titles')}"
+            return f"last pass cleared {cleared} titles"
     return ""
 
 

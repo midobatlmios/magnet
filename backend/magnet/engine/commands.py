@@ -56,6 +56,17 @@ def _execute(session: Session, request: dict[str, Any], now_ms: int) -> int:
         repositories.store(session, repositories.RepositoryScan(found))
         return 0
     data = request["change"]
+    if request["op"] == "reattribute":
+        from magnet.attribution.decision import MagnetEngine
+        from magnet.engine.reattribute import reattribute
+
+        return reattribute(
+            session,
+            MagnetEngine(),
+            idle_threshold_ms=data["idle_threshold_ms"],
+            now_ms=now_ms,
+            everything=data["everything"],
+        ).changed
     if request["op"] == "project_merge":
         return merge.merge(session, data["source"], data["into"], now_ms)
     if request["op"] == "project_root_add":

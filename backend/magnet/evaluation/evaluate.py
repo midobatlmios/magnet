@@ -28,6 +28,7 @@ from magnet.attribution import (
     Outcome,
 )
 from magnet.attribution.baseline import BaselineEngine
+from magnet.attribution.decision import MagnetEngine
 from magnet.core.clock import ms_to_datetime
 from magnet.core.observations import ContextEvent
 from magnet.database.models import ContextLogRow, FileRow, ProjectRow
@@ -62,6 +63,7 @@ class InboxEngine:
 ENGINES: Mapping[str, type[AttributionEngine]] = {
     "inbox": InboxEngine,
     "baseline": BaselineEngine,
+    "magnet": MagnetEngine,
 }
 
 

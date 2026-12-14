@@ -12,6 +12,7 @@ All times are UTC milliseconds. Paths are Windows paths as recorded.
 from __future__ import annotations
 
 import itertools
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol
@@ -230,11 +231,16 @@ class Candidate:
 
     def strongest(self) -> dict[Family, Evidence]:
         """The item that counts in each family (the first one when equally strong)."""
-        best: dict[Family, Evidence] = {}
-        for e in self.evidence:
-            if e.family not in best or e.strength > best[e.family].strength:
-                best[e.family] = e
-        return best
+        return strongest_per_family(self.evidence)
+
+
+def strongest_per_family(items: Iterable[Evidence]) -> dict[Family, Evidence]:
+    """The item that counts in each family (the first one when equally strong)."""
+    best: dict[Family, Evidence] = {}
+    for e in items:
+        if e.family not in best or e.strength > best[e.family].strength:
+            best[e.family] = e
+    return best
 
 
 @dataclass(frozen=True, slots=True)

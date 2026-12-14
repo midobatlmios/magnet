@@ -1,0 +1,1621 @@
+{
+ "version": 1,
+ "created_at": 1797197678773,
+ "engine": "baseline-1",
+ "snapshot": null,
+ "settings": {
+  "auto_min_score": 0.6,
+  "auto_min_margin": 0.2,
+  "unsure_min_score": 0.25,
+  "weight_origin": 1.0,
+  "weight_direct": 1.0,
+  "weight_session": 1.0,
+  "weight_learned": 1.0,
+  "weight_focus": 1.0,
+  "direct_window_ms": 30000,
+  "session_window_ms": 900000,
+  "session_half_life_ms": 300000
+ },
+ "context_delay_ms": 0,
+ "labels_digest": "0b22bc939656a8e1",
+ "projects_digest": "05f3f97d8ca493eb",
+ "files_digest": "82122243c4ef3e20",
+ "redacted_files": 0,
+ "metrics": {
+  "precision": {
+   "value": 0.0,
+   "low": 0.0,
+   "high": 0.2991,
+   "hits": 0.0,
+   "total": 9.0,
+   "files": 9
+  },
+  "precision_proven": false,
+  "auto_rate": {
+   "value": 0.0667,
+   "low": 0.0355,
+   "high": 0.1218,
+   "hits": 9.0,
+   "total": 135.0,
+   "files": 206
+  },
+  "inbox_rate": {
+   "value": 0.9333,
+   "low": 0.8782,
+   "high": 0.9645,
+   "hits": 126.0,
+   "total": 135.0,
+   "files": 206
+  },
+  "inbox_recall": {
+   "value": null,
+   "low": null,
+   "high": null,
+   "hits": 0.0,
+   "total": 0.0,
+   "files": 0
+  },
+  "inbox_files": 197,
+  "active_days": 15,
+  "calibration": {
+   "0.00-0.60": {
+    "value": null,
+    "low": null,
+    "high": null,
+    "hits": 0.0,
+    "total": 0.0,
+    "files": 0
+   },
+   "0.60-0.70": {
+    "value": null,
+    "low": null,
+    "high": null,
+    "hits": 0.0,
+    "total": 0.0,
+    "files": 0
+   },
+   "0.70-0.80": {
+    "value": 0.0,
+    "low": 0.0,
+    "high": 0.2991,
+    "hits": 0.0,
+    "total": 9.0,
+    "files": 9
+   },
+   "0.80-0.90": {
+    "value": null,
+    "low": null,
+    "high": null,
+    "hits": 0.0,
+    "total": 0.0,
+    "files": 0
+   },
+   "0.90-1.00": {
+    "value": null,
+    "low": null,
+    "high": null,
+    "hits": 0.0,
+    "total": 0.0,
+    "files": 0
+   }
+  },
+  "by": {
+   "project": {
+    "8WKT4xdr2NacN8_mm96Dog": {
+     "value": 0.0,
+     "low": 0.0,
+     "high": 0.7935,
+     "hits": 0.0,
+     "total": 1.0,
+     "files": 1
+    },
+    "_0-8O0xmdp5ftTfrZVRzkg": {
+     "value": 0.0,
+     "low": 0.0,
+     "high": 0.3244,
+     "hits": 0.0,
+     "total": 8.0,
+     "files": 8
+    }
+   },
+   "file_type": {
+    "image": {
+     "value": 0.0,
+     "low": 0.0,
+     "high": 0.3244,
+     "hits": 0.0,
+     "total": 8.0,
+     "files": 8
+    },
+    "pdf": {
+     "value": 0.0,
+     "low": 0.0,
+     "high": 0.7935,
+     "hits": 0.0,
+     "total": 1.0,
+     "files": 1
+    }
+   },
+   "family": {
+    "direct": {
+     "value": 0.0,
+     "low": 0.0,
+     "high": 0.2991,
+     "hits": 0.0,
+     "total": 9.0,
+     "files": 9
+    }
+   },
+   "origin": {
+    "screenshot": {
+     "value": 0.0,
+     "low": 0.0,
+     "high": 0.3244,
+     "hits": 0.0,
+     "total": 8.0,
+     "files": 8
+    },
+    "zone_identifier": {
+     "value": 0.0,
+     "low": 0.0,
+     "high": 0.7935,
+     "hits": 0.0,
+     "total": 1.0,
+     "files": 1
+    }
+   }
+  },
+  "in_project_precision": {
+   "value": null,
+   "low": null,
+   "high": null,
+   "hits": 0.0,
+   "total": 0.0,
+   "files": 0
+  }
+ },
+ "decisions": {
+  "-qdlO9oMoTwLPflu_dL93w": {
+   "outcome": "auto",
+   "project": "_0-8O0xmdp5ftTfrZVRzkg",
+   "score": 0.75,
+   "margin": 0.75,
+   "correct": false
+  },
+  "073SZhaIZyNi_Z9-4nbt5w": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "0dm9t472bhuXyZUpRqh1xA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "0l2omvlRJ_5cL97ZmBvfKg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "0wCFohKLEPnNPA239D85Hw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "2f4wwOE6J3gb_ZheEtEDPA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "2tALiMJCs3-yaUj1IMH2JQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "32HnfckC1aw63ForvS7NFw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "3ACVMLySrydNH_Ui30N4oA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "3Wl051PaDBN4CcPQWgq44Q": {
+   "outcome": "auto",
+   "project": "_0-8O0xmdp5ftTfrZVRzkg",
+   "score": 0.75,
+   "margin": 0.75,
+   "correct": false
+  },
+  "3XMOVvqqkY9NGv1BxWknBg": {
+   "outcome": "auto",
+   "project": "_0-8O0xmdp5ftTfrZVRzkg",
+   "score": 0.75,
+   "margin": 0.75,
+   "correct": false
+  },
+  "3pABo0RwAMTGNlIPpfXBWg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "3tF29ciu1MIdRGCGatxhJQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "42t_sIeNQ_WU2i97nvjmZQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "4K3a_42vFzKalF-0v9WrQA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "4OHvLFC41TnLHcqD-e9CTQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "4Uc9_Tvnm-lkErc_-kfzFA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "4peCpcW_YNWNmas9MRO8IQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "55Cz5l8hAiyBGLFuwpnJnw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "5SvlEEHOxucbvxmg615lLA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "5VUXj1BoNvg61NNto3mHnw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "5tFYsmrXyquHmF7KbbalSQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "6QgTN8LGOdRP0G_Yjb_SKw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "79o6ZoHrXxjai3m54GLrtA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "7BfxpM7hVKy9NC800rG0Lw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "7D-RQUSR6cmOG4VhW0SkCA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "7waJt2MmrUnGTHqUiFxbkA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "89fGnc5HQzX_jd0XuB08Ag": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "8Kf1Sq-BJklC6R6f69Dw5Q": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "8M4iWCagIuyjiwkNTedPQg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "96_MMKx1Oufl_JRlh6MUbw": {
+   "outcome": "auto",
+   "project": "_0-8O0xmdp5ftTfrZVRzkg",
+   "score": 0.75,
+   "margin": 0.75,
+   "correct": false
+  },
+  "9Q2CqQWFBbIRqcvwFyh2gg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "9UNry-9d-I86YX9bw-dkTw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "9WvquOnSyLGNqhJwiLeb3g": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "9XIrPVc2nE3UuMupZlP7kw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "9fAE7zOOBWqnzeDCf4LDHQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "9mftvrbzPSxrer8LVVZ0Vw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "9vUJuMDGFI0ExvcZsshuuA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "AQ8H6DRphTCyk8BR8H7pCw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "AY67aE5UJVqJQiK70xQcDg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "B0FXnyYkURP-LudHOtK4cg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "BJvNxZhIvr8VOXD7Mm73ew": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "BcY-wN4dtEO08TJd8kYfWg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "BlFMcKA3-lpbdMkQUIfhJw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "BpWs7JhiJvwlEOXii2XXiw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "CLojkmR5FTCz2m6I9UHu9w": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "CvK6o9Sc4yYZe2NnPuYD5A": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "D-Dw48UX0Io5JJSn08DTUA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "D1dQ23fPkyQYTmUyzbT5FQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "D9il2MDPAtGZuZN3Funhbw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "DbX_K4FbYINUZyZqXmklsQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "DuuP34xyueYcBeB1MO9Nbw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "DwoXElvIApfizKvRtf2s4Q": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "Emjo9HhYoB2l7xZtrP4Wkg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "F60WSJ81TPUxLKxy2TY39g": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "FGcT1xecS7TNq29Ivqla_w": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "FRhXa4Pq4EZPQ6cH7dWeSg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "FcE4BzXeJTxaIVhBSVup0A": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "G-3k0pYECFRaotLCrAenMw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "GF1w_pjHpQkc248VWuPLyg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "HHdmyj-fmxXuSr9wZYGVUQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "HPDjBh4pf0ntwLC-2uewDQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "I9lG64beJelhOHIsCibbFg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "Ia87bhbl2MPBeeTNBg8kNA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "IdoA61GzEyXj0J1omwzOvg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "J4FbDLRmGqw9YVLgRO5Pzw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "JNkc7WA1y7Q26-g4QLCVpg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "JUy8w4SjcPA4G2RUbj8PFg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "Jk8GvU4nIHb-rD7mnui9SA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "K6Gph-vfQIi8nKjnTg27jg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "KdvOYSAfq0sEEzBRwOgIHw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "L1E0aX9OcDRU1qduWX3OYw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "L2mU8YBOycncLGuQtgPxRg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "LZlHBdCj1K7i3ImJYaGc7g": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "LtCAxLqlM9lF4ApNzi3_0A": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "MFs0xdQ96LFXItqM1s3EOQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "MNM_ki_LOR81GIk3S2FzIg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "Me_bv4mxbfS4CSm-DTnZGA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "MogIoXOxeFq8CVf6vimK0g": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "N8yWL8-U4fneONS9WRyxIQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "ND7rwMgfEX5JQ81_NLDhhA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "NLjsou8-awiThEUfrII6Gg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "NhOGINqJjFnwQg59LcCJpA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "P1GoLYvXVE01l1w9fQJcWw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "PG9CiI66K2OoJ9FPjVfBHA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "PPAyz_9u0kFTesfB30grLQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "P_vZvqcJg6BKgmZAFsgI7g": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "Pt51M7Zpv4NnbYckdu_wSw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "Q56o9VEm6XHR9y26nJ8hVw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "QafwYXYHKKZNj8aLhzEk_A": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "QnP8WgmliHo2TsoXmfe_UQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "QswgKp4FS25akfcqQLEylA": {
+   "outcome": "auto",
+   "project": "_0-8O0xmdp5ftTfrZVRzkg",
+   "score": 0.75,
+   "margin": 0.75,
+   "correct": false
+  },
+  "R5n5coT3ThdwxKbEzTqEYQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "SkhVWO4WLWEClHDgzjWa2Q": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "SmZ4feH4HslDaN_qPc6Y9g": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "TkQWhqng_7hPNysH1JFhNg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "TrzeilzJ8aoC2WQ1ei-dNw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "U6LgMvCb4txED0IAk_vLig": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "UF6_4TJduz_vYvXSFwaP-g": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "Uo0ui5sNTbYUrnanwZKqOw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "VpdR0jbATMMB6T00L1QP4Q": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "WIan9_IQHvsqk-jmiie5Dw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "WRzkRxntrVf8B5WVvus4aA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "WifR0nhe7e9-lHDTZmkBqQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "Wqgr_XWVMnyX43p415y3gQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "WrpyU1kDpg7XlHOzX0VTzA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "WyL-KX4iGHXeslvvzjk_lw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "X1xdaei1Z7ikjSyzfi-GFg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "XD7ztlnc1l7Px4hS07Jkbg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "XMn28qLWWKsfNbm0CPy8aA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "XYPn5l7TpSJzL-JiKngMRw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "Xk3qTT7bEC4_a0xhpSG9Yg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "YB4aOLBqobp44mxNLDeXag": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "ZJWVPrl1cmC8hLnpjY0wAA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "_F4hF99EieY_CHTI6xGwfA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "_INMciwxesrl7EWAB8AmzQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "_MXUIYNzP_Bx1jkDhe_hzQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "_V8j-2nqqN4ilaVmJKYSPg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "__Mkd5fBOychyLGTcGnMTw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "aLIg-ZI1OZ1QUDK8OKV00w": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "aRDiYKJ5sWgvz29-IebjWQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "akoSEWYmDSwwDizAPl3W7w": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "aunycyP9tZQgXLFRdd5hQQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "awXhWUgFW9wyi4xPk3cTOQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "b7Ua2cF2TaCWOumYDkHCug": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "bai8_yjGPEvakZ08EOSZag": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "bdyhYsRmIfxbr0lPYyM4yg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "bvo9IS3l95q-6Ho4pWt21g": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "c8g4HHpFJfKPgDmopblOyw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "cLC7WDCa7y9nHyh_OatcbA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "cdCB2XzroU2llUU5g1727A": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "cdLZX3TGNRnM02GNuhd44w": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "diMVl61HEA1U_mAeZFIcFg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "eD6NkPQV-omno6Mfnf-6Fw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "eGnKruVoUb6tC9Y1dqt0Qw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "efx0W6qGYxwGAtZvLMALgw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "egNT1S5gywNuCvDQkNdE7g": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "f6yWtk4RkAyp_pxQo2qHOw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "gPHYxzfnfzr-HOeFrsjgUA": {
+   "outcome": "auto",
+   "project": "8WKT4xdr2NacN8_mm96Dog",
+   "score": 0.75,
+   "margin": 0.75,
+   "correct": false
+  },
+  "heRq9bbuZMwMG1yo5t5uZw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "htstpaZPzE3WlYzEJKLM-A": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "i7nZt8dxjTzR1b7f0cQBzQ": {
+   "outcome": "auto",
+   "project": "_0-8O0xmdp5ftTfrZVRzkg",
+   "score": 0.75,
+   "margin": 0.75,
+   "correct": false
+  },
+  "iYqvUQPmD09UZ8c4BsJ7qg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "iqlxsGXcvbG2zjeR_f6z0A": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "kNlK5Xt442eQJRHDgj7fmw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "kPeVytySqN6matXAsaul2A": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "kRv4PHhcOIPqkL3D_ulJDA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "ke8M3fUQTEtnTHfz2D6jSA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "kpMY30Z-2c7ccYu-XFu47g": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "l45JhUcXl5FgjNmwfQRc3w": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "lAPpMCIKN55hAPFgjeN5Xg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "lLhu0QwvHTXeiKF7R1YKUQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "lX9LJD3Bc1hTnyZImFYdyA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "lgidDSy_g42Obq84wMUnpQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "lmjswuxQbFFbCD29karryA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "lvaH-K9MysFLpLUA0XW-eQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "mIX2q3UEFlN012GqDiV2rQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "me3hpcEMov6DrtqzMawZ_w": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "mfNoxok4_0al0XiTi0UHQw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "mm_uZnDwfrTLgkghFBtTZg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "mmvSiNXPYEIOYuspiLYGQg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "mzKtxCUAsZfeEY72yU8xyQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "n2ZIAZDwJ3M9f23zZLIVIQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "n36dq4WyDUxCSkrlW71fNg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "nAuaG7OAJBCHabhwhvKlCA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "nds2ZdYtrdnnz-ni6Z1yZQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "oJVlwqWeU-NFwyJl0q-snA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "oLDmqt8lzKDuppEDNqSANg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "or4z5XUtviuVVUEMSy1Q9A": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "pLh29vWqQex-PEzhPbaGOA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "pVuZZ5ogC5p2X5cSmdxrKg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "pd8ttCeQmYYEBajeyzvbWw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "pex9nBnj96aGHmU_2QA8ZA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "phyCVcs7YkZoOZPwRLiUVw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "qR3ybCh6WsHTIow-oikOFw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "qUioY5B90DVXNjwvYIuc9g": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "qXYRhgGccByp1FSQ085PzQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "qntL4p4pdVq8yia-EsM5Mg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "qoMPB60KikEl0RC9x8gWaA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "rASKr-wQH_OUcaNvnNUnOA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "skRBdoid98ps60B2f1gCiA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "snDdGeN2tGtCjIrzSRaHMg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "snUg4P8-YKEAoBOo46t0AA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "swEphwKMmacZv9YOGaqdUw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "t9sDXvnVCz9ACa1qRDP2EA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "tsUOsOoxjAawah9u-sj2Zw": {
+   "outcome": "auto",
+   "project": "_0-8O0xmdp5ftTfrZVRzkg",
+   "score": 0.75,
+   "margin": 0.75,
+   "correct": false
+  },
+  "u-zYw1YlUKbongUA42Ktlw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "uX6j3jbvblbbZxIBZH1mdQ": {
+   "outcome": "auto",
+   "project": "_0-8O0xmdp5ftTfrZVRzkg",
+   "score": 0.75,
+   "margin": 0.75,
+   "correct": false
+  },
+  "vYbZbkTvKG2q26_eVumQ8A": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "vrG1y5t6Gf7FOtAQCtBM7g": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "w31ZjmHdTSW0Rsb0iIh5VA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "wh07mTvxhQ-tq9Q_aMBDdw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "whIXwn2WxrYj8z3qG1ldXQ": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "wlDjljS8y2GiDGieGZdyew": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "wpuc64uQ1qtFYRbn0LupMw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "wyMb6n4j6pGGukjHXdOlwg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "xLeniRmHLnQDeu68lz8esA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "xQ40LhNRUgypJMIYyTa7qA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "x_lGBUZv6IV2Aqn77umRag": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "xoG1PyXUgtfAiKqSn-S37Q": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "y1NaI05hLU0QTJXGxGxR9A": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "ycfmGd55qGjPIfOHGXPhYg": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "zERJ_tO3xrJLwvYl0SU8MA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "zPlij24AX2QRRTW0VuEu0Q": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "zWQWL2RYVQZ9LTE-MI09aw": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  },
+  "zoR6G7Ew-_pkEqs82-fgpA": {
+   "outcome": "unattributed",
+   "project": null,
+   "score": 0.0,
+   "margin": 0.0,
+   "correct": null
+  }
+ }
+}

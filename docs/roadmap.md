@@ -168,21 +168,22 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 - [x] **M3.4 Registry CLI (rest)** — add/remove roots, accept discovery proposals, stage, exclude, merge (basic add/edit done in M2.0b).
 
 ### Sessions
-- [ ] **M3.5 Sessions migration + manager** — `activity_sessions`, `session_projects`; `sessions/manager.py`.
-- [ ] **M3.6 Window → project resolution** — per-app rules from spec §5.2 table. Priority: VS Code (default title), JetBrains, Windows Terminal, Firefox.
+- [x] **M3.5 Sessions migration + manager** — `activity_sessions`, `session_projects`; `sessions/manager.py`.
+- [x] **M3.6 Window → project resolution** — per-app rules from spec §5.2 table. Priority: VS Code (default title), JetBrains, Windows Terminal, Firefox.
 
 ### Engine
-- [ ] **M3.7 Evidence families O, D, S, L, F** — `attribution/families.py`, `evidence.py`
+- [x] **M3.7 Evidence families O, D, S, L, F** — `attribution/families.py`, `evidence.py`
   Strongest item per family. Decide here if Git changes (`git status`, at most once a minute per repository, spec §5.1) add anything to the file changes already recorded (D28).
-- [ ] **M3.8 Scoring (noisy-OR)** — `attribution/scoring.py`
+- [x] **M3.8 Scoring (noisy-OR)** — `attribution/scoring.py`
   Done when: hypothesis tests: score in [0,1], monotonic in evidence, no normalization.
-- [ ] **M3.9 Four-check decision rule** — `attribution/decision.py`
+- [x] **M3.9 Four-check decision rule** — `attribution/decision.py`
   Strength ≥ 0.60, margin ≥ 0.20, not ambient-only, no decisive contradiction; unsure ≥ 0.25 else unattributed.
-- [ ] **M3.10 Explanations** — `attribution/explanations.py` (+ extend `privacy/retention.py` `redact_batch` to titles in explanations / `candidates_json`, D2a)
-- [ ] **M3.11 Attributions + reviews tables** — append-only, `superseded_by`. Rows keep the project they were given; read them through `projects/merge.py` `merged()` (D29).
-- [ ] **M3.12 Learned associations** — `attribution/learning.py`, cap 0.8, agree/disagree counts; replay builds them from reviews before arrival only (D5); `attributions.learned_as_of`.
-- [ ] **M3.13 Re-attribution** — replay unreviewed decisions as new rows.
-- [ ] **M3.14 Tune in replay** — iterate strengths/thresholds via evaluate.py.
+- [x] **M3.10 Explanations** — `attribution/explanations.py` (stored form, sentences, `redact_titles`). Wiring `redact_batch` to the stored decisions moved to M3.11: the table did not exist yet.
+- [x] **M3.11 Attributions + reviews tables** — append-only, `superseded_by`. Retention clears titles in stored decisions (`explanations.redact_titles`, D2a). Rows keep the project they were given; read them through `projects/merge.py` `merged()` (D29).
+- [x] **M3.11b Live decisions** — *added at M3.11, not in the original plan:* the engine decides each new live file with `MagnetEngine` and stores it (`engine/decisions.py` `store`) in the same transaction as the file (spec §3 steps 6–8, architecture §3). Without it nothing fills `attributions` outside tests. User OK 2026-12-13.
+- [x] **M3.12 Learned associations** — `attribution/learning.py`, cap 0.8, agree/disagree counts; replay builds them from reviews before arrival only (D5); `attributions.learned_as_of`.
+- [x] **M3.13 Re-attribution** — replay unreviewed decisions as new rows.
+- [x] **M3.14 Tune in replay** — iterate strengths/thresholds via evaluate.py. (First pass on 206 labels, D38; tune again as labels with a project come in.)
 - [ ] **🚪 GATE M3** — replay precision ≥ 85% on labelled set; every decision fully explained; all ambiguous fixtures → inbox; reviews never alter original decisions.
 
 ---

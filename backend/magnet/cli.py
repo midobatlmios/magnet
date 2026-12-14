@@ -71,6 +71,11 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("resume", help="resume recording")
     project_cli.add_parser(commands)
     snapshot_cli.add_parser(commands)
+    re_ = commands.add_parser(
+        "reattribute", help="decide again the files nobody reviewed (after an engine change)"
+    )
+    re_.add_argument("--all", action="store_true", help="also those decided by this engine")
+    re_.add_argument("--dry-run", action="store_true", help="only count what would change")
     commands.add_parser("run", help="run the engine in this window until Ctrl+C")
     status = commands.add_parser(
         "status", help="engine and collector health (exit code 3 if something is wrong)"
@@ -158,6 +163,57 @@ def _status(settings: Settings, out: TextIO, as_json: bool) -> int:
     return EXIT_OK if report.ok else EXIT_UNHEALTHY
 
 
+def _reattribute(settings: Settings, out: TextIO, *, everything: bool, dry_run: bool) -> int:
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from magnet.attribution.decision import MagnetEngine
+    from magnet.engine import commands
+    from magnet.engine.gate import ro_urls
+    from magnet.engine.reattribute import reattribute
+
+    idle_ms = settings.idle_threshold_s * 1000
+    if not settings.db_path.exists():
+        print("No database yet: nothing to decide again.", file=out)
+        return EXIT_OK
+    if migrate.current_revision(settings.db_path) != migrate.head_revision():
+        print("The database is older than this Magnet: restart the engine first.", file=out)
+        return EXIT_ERROR
+    if dry_run:
+        db = create_engine(ro_urls(settings)[1])
+        try:
+            with Session(db) as session:
+                s = reattribute(
+                    session,
+                    MagnetEngine(),
+                    idle_threshold_ms=idle_ms,
+                    now_ms=SystemClock().now_ms(),
+                    everything=everything,
+                    write=False,
+                )
+        finally:
+            db.dispose()
+        print(
+            f"{s.considered} unreviewed decisions looked at: {s.changed} would change, "
+            f"{s.unchanged} would stay, {s.failed} could not be rebuilt.",
+            file=out,
+        )
+        for (old, new), n in sorted(s.moves.items()):
+            print(f"  {old} -> {new}: {n}", file=out)
+        return EXIT_OK
+    changed = commands.submit(
+        settings,
+        SystemClock(),
+        "reattribute",
+        {"everything": everything, "idle_threshold_ms": idle_ms},
+        needs_revision=migrate.head_revision(),
+    )
+    print(
+        f"{changed} decisions decided again (stored as new rows; the old ones are kept).", file=out
+    )
+    return EXIT_OK
+
+
 def _view(settings: Settings, out: TextIO, open_browser: bool) -> int:
     import webbrowser
 
@@ -238,6 +294,8 @@ def main(
             except LockHeldError as exc:
                 print(f"error: {exc}", file=err)
                 return EXIT_ALREADY_RUNNING
+        if args.command == "reattribute":
+            return _reattribute(settings, out, everything=args.all, dry_run=args.dry_run)
         if args.command == "view":
             return _view(settings, out, not args.no_browser)
         if args.command == "status":

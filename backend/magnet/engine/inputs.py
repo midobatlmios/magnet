@@ -15,6 +15,7 @@ decide with these projects", and labels refer to them.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import func, select
@@ -29,6 +30,7 @@ from magnet.attribution import (
     Origin,
     Project,
 )
+from magnet.attribution.learning import ReviewFact, learn
 from magnet.core.errors import MagnetError
 from magnet.core.observations import ContextEvent, WindowObservation
 from magnet.database.models import (
@@ -79,8 +81,13 @@ def build_inputs(
     idle_threshold_ms: int,
     settings: AttributionSettings | None = None,
     context_delay_ms: int = 0,
+    reviews: Sequence[ReviewFact] = (),
 ) -> BuiltInputs:
-    """``context_delay_ms``: how long after the arrival the engine may still look."""
+    """``context_delay_ms``: how long after the arrival the engine may still look.
+
+    ``reviews`` (``engine.learned.load_facts``): learned associations are built from the
+    ones made before this file arrived, never later (D5).
+    """
     settings = settings or AttributionSettings()
     first = session.scalars(
         select(FileEventRow)
@@ -93,11 +100,14 @@ def build_inputs(
     as_of = file.first_seen_at + context_delay_ms
     since = file.first_seen_at - settings.session_window_ms
     windows, redacted = _windows(session, since, as_of, idle_threshold_ms)
+    learned = learn(reviews, file.first_seen_at)
     inputs = AttributionInputs(
         file=_arriving(session, file, first, as_of),
         projects=projects,
         windows=windows,
         file_activity=_activity(session, first, since, as_of),
+        learned=learned.associations,
+        learned_as_of=learned.as_of if learned.associations else None,
         settings=settings,
         context_as_of=as_of,
     )

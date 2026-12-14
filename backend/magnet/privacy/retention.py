@@ -9,8 +9,10 @@ After ``title_retention_days`` (default 30) every stored window title is cleared
   Its age is the time the context was taken (``context_at_ms``), falling back to
   the file's arrival time for rows written before that field existed.
 
-Still to extend (D2a): titles inside attribution explanations (M3) and the FTS
-index (M4) — add them to ``redact_batch`` when those tables appear.
+- titles inside stored decisions (``attributions.candidates_json``, M3.11), aged by
+  the decision's ``context_as_of``; ``has_titles`` is cleared so each row is visited once.
+
+Still to extend (D2a): the FTS index (M4): add it to ``redact_batch`` when it appears.
 
 Cleared means gone from the file too: the connection runs with
 ``secure_delete=ON`` (freed bytes are zeroed, see ``database/engine.py``) and
@@ -29,9 +31,16 @@ from dataclasses import dataclass
 from sqlalchemy import Engine, and_, case, func, select, update
 from sqlalchemy.orm import Session
 
+from magnet.attribution.explanations import redact_titles
 from magnet.core.clock import Clock
 from magnet.core.logging import get_logger
-from magnet.database.models import ContextLogRow, FileOriginRow, FileRow, OriginSource
+from magnet.database.models import (
+    AttributionRow,
+    ContextLogRow,
+    FileOriginRow,
+    FileRow,
+    OriginSource,
+)
 from magnet.database.write_queue import WriteQueue
 
 log = get_logger(__name__)
@@ -53,15 +62,17 @@ def cutoff_ms(now_ms: int, retention_days: int) -> int:
 class RetentionResult:
     context_titles: int = 0
     screenshot_titles: int = 0
+    decision_titles: int = 0  # stored decisions that held titles
 
     @property
     def total(self) -> int:
-        return self.context_titles + self.screenshot_titles
+        return self.context_titles + self.screenshot_titles + self.decision_titles
 
     def __add__(self, other: RetentionResult) -> RetentionResult:
         return RetentionResult(
             self.context_titles + other.context_titles,
             self.screenshot_titles + other.screenshot_titles,
+            self.decision_titles + other.decision_titles,
         )
 
 
@@ -118,11 +129,33 @@ def _redact_screenshots(session: Session, cutoff: int, limit: int) -> int:
     return len(rows)
 
 
+def _redact_decisions(session: Session, cutoff: int, limit: int) -> int:
+    # Served by the partial index ix_attributions_titled.
+    rows = session.execute(
+        select(AttributionRow.id, AttributionRow.candidates_json)
+        .where(AttributionRow.has_titles.is_(True), AttributionRow.context_as_of < cutoff)
+        .limit(limit)
+    ).all()
+    for attribution_id, text in rows:
+        try:
+            cleared, _n = redact_titles(text)
+        except (ValueError, TypeError, AttributeError):
+            # Unreadable: keep the row (append-only), but not what it might hold.
+            cleared = json.dumps({"format": None, "unreadable": True})
+        session.execute(
+            update(AttributionRow)
+            .where(AttributionRow.id == attribution_id)
+            .values(candidates_json=cleared, has_titles=False)
+        )
+    return len(rows)
+
+
 def redact_batch(session: Session, cutoff: int, limit: int = BATCH_SIZE) -> RetentionResult:
     """Clear up to ``limit`` expired titles of each kind. Call until ``total`` is 0."""
     return RetentionResult(
         context_titles=_redact_context(session, cutoff, limit),
         screenshot_titles=_redact_screenshots(session, cutoff, limit),
+        decision_titles=_redact_decisions(session, cutoff, limit),
     )
 
 

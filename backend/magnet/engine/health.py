@@ -83,6 +83,7 @@ def snapshot(
             "last_run_ms": p.retention.last_run_ms,
             "context_titles": r.context_titles if r else None,
             "screenshot_titles": r.screenshot_titles if r else None,
+            "decision_titles": r.decision_titles if r else None,
         }
     return {
         "version": SNAPSHOT_VERSION,

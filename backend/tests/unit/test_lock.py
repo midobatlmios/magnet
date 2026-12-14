@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,35 @@ HOLDER_SCRIPT = textwrap.dedent(
     time.sleep(120)
     """
 )
+
+
+def _wait_for_exit(pid: int, timeout_s: float) -> None:
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    synchronize = 0x00100000
+    kernel32 = ctypes.windll.kernel32
+    handle = kernel32.OpenProcess(synchronize, False, pid)
+    if not handle:
+        return  # already gone
+    try:
+        kernel32.WaitForSingleObject(handle, int(timeout_s * 1000))
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def acquire_soon(data_dir: Path, timeout_s: float = 5.0) -> WriteLock:
+    """Windows frees a dead process's file locks "depending on available system
+    resources" (LockFileEx docs), so not always at the instant it ends."""
+    deadline = time.monotonic() + timeout_s
+    while True:
+        try:
+            return WriteLock(data_dir).acquire()
+        except LockHeldError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.05)
 
 
 class Holder:
@@ -48,9 +78,11 @@ class Holder:
         self.pid = int(pid)
 
     def kill(self) -> None:
-        """Hard-kill the real holder (simulates a crash), then reap the launcher."""
+        """Hard-kill the real holder (simulates a crash), wait until it has really
+        ended, then reap the launcher. TerminateProcess only starts the ending."""
         with contextlib.suppress(OSError):
             os.kill(self.pid, signal.SIGTERM)  # TerminateProcess on Windows
+        _wait_for_exit(self.pid, 10.0)
         self.proc.kill()
         self.proc.wait(10)
         if self.proc.stdout is not None:
@@ -89,8 +121,11 @@ def test_lock_freed_when_holder_crashes(tmp_path: Path) -> None:
     """A killed engine must never leave a stale lock behind."""
     holder = Holder(tmp_path)
     holder.kill()
-    with WriteLock(tmp_path) as lock:
+    lock = acquire_soon(tmp_path)
+    try:
         assert read_holder_pid(lock.path) == os.getpid()
+    finally:
+        lock.release()
 
 
 def test_cli_upgrade_refused_while_engine_holds_lock(isolated_env: Path) -> None:
