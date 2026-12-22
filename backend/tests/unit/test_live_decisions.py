@@ -9,13 +9,14 @@ import pytest
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from magnet.attribution import Outcome
+from magnet.attribution import AttributionSettings, Family, Outcome
 from magnet.attribution.decision import MagnetEngine
 from magnet.core.clock import FakeClock
 from magnet.core.observations import ContextEvent, FileEventKind, FileObservation
 from magnet.database.models import AttributionRow, ContextLogRow, FileRow
 from magnet.database.write_queue import WriteQueue
 from magnet.engine.decisions import LiveAttribution, load
+from magnet.engine.focus import choose
 from magnet.engine.pipeline import FilePipeline
 from magnet.evaluation.replay import cases, replay
 from magnet.files.filetypes import classify
@@ -127,6 +128,20 @@ def test_a_new_download_is_decided_with_the_window_in_front(
         assert row.engine_version == MagnetEngine.version
 
 
+def test_the_users_own_limits_count_for_the_next_file(engine: Engine, queue: WriteQueue) -> None:
+    setup(engine)
+    disk = Disk()
+    live = LiveAttribution(IDLE, FakeClock(T0))
+    pipe = pipeline(queue, disk, live)
+    for number, (name, limits) in enumerate(
+        (("a.json", live.settings), ("b.json", AttributionSettings(auto_min_score=0.999))), 1
+    ):
+        disk.files[DOWNLOADS + "\\" + name] = number
+        live.settings = limits
+        arrive(pipe, queue, DOWNLOADS + "\\" + name)
+    assert [(n, o) for n, o, _ in decisions(engine)] == [("a.json", "auto"), ("b.json", "unsure")]
+
+
 def test_replay_gives_the_same_decision(engine: Engine, queue: WriteQueue) -> None:
     setup(engine)
     disk = Disk()
@@ -140,6 +155,26 @@ def test_replay_gives_the_same_decision(engine: Engine, queue: WriteQueue) -> No
         f = s.scalars(select(FileRow)).one()
         stored = load(s.scalars(select(AttributionRow)).one())
         (result,) = replay(MagnetEngine(), cases(s, [f.public_id], idle_threshold_ms=IDLE))
+    assert result.decision == stored
+
+
+def test_the_focus_counts_but_never_decides_alone(engine: Engine, queue: WriteQueue) -> None:
+    with Session(engine) as s, s.begin():
+        pid = registry.add(s, ProjectChange(name="Atlas", add_paths=[(ATLAS, None)]), 1)
+        choose(s, pid, T0 - 60_000)
+    disk = Disk()
+    disk.files[DOWNLOADS + r"\notes.pdf"] = 1
+    live = LiveAttribution(IDLE, FakeClock(T0))
+    arrive(pipeline(queue, disk, live), queue, DOWNLOADS + r"\notes.pdf")
+    assert decisions(engine) == [("notes.pdf", "unsure", None)]  # the inbox proposes it
+    queue.call(lambda s: choose(s, None, T0 + 1))  # what the user does later changes nothing
+    with Session(engine) as s:
+        f = s.scalars(select(FileRow)).one()
+        stored = load(s.scalars(select(AttributionRow)).one())
+        (result,) = replay(MagnetEngine(), cases(s, [f.public_id], idle_threshold_ms=IDLE))
+    assert [(c.project_id, c.evidence[0].family) for c in stored.candidates] == [
+        (pid, Family.FOCUS)
+    ]
     assert result.decision == stored
 
 

@@ -7,6 +7,7 @@ SQLite are all real. Nothing touches the user's real folders.
 
 from __future__ import annotations
 
+import io
 import json
 import sys
 import time
@@ -18,6 +19,7 @@ import pytest
 from sqlalchemy import Engine, create_engine, delete, select
 from sqlalchemy.orm import Session
 
+from magnet.cli import main
 from magnet.collectors.known_folders import KNOWN_FOLDER_IDS
 from magnet.core.clock import SystemClock
 from magnet.core.config import Settings, load_settings
@@ -34,6 +36,7 @@ from magnet.database.models import (
     FileOriginRow,
     FileRow,
     FileSearchRow,
+    FileStatus,
     OriginSource,
 )
 from magnet.database.repositories import engine_state
@@ -281,6 +284,45 @@ def test_engine_indexes_older_and_new_files_for_search(
         "cv.pdf": None,
         "report.pdf": "api.ts - smart-task-manager - Visual Studio Code",
     }
+
+
+def test_files_that_are_gone_are_found_with_their_last_path(
+    settings: Settings, home: dict[str, Path], windows: FakeWindowApi, db: Callable[[], Session]
+) -> None:
+    """GATE M4: ``magnet search`` finds missing files, with their last known path."""
+    config = settings.data_dir.parent / "settings.toml"
+    config.write_text(f"data_dir = '{settings.data_dir}'\n", encoding="utf-8")
+
+    def status(name: str) -> FileStatus | None:
+        row = file_row(db, name)
+        return None if row is None else row.status
+
+    def searched(*words: str) -> str:
+        out = io.StringIO()
+        assert main(["--config", str(config), "search", *words], out=out, err=out) == 0
+        return out.getvalue()
+
+    first, later = home["downloads"] / "atlas-1.pdf", home["desktop"] / "atlas-2.pdf"
+    engine = make_engine(settings, home, windows).start()
+    try:
+        for path in (first, later):
+            path.write_bytes(b"%PDF-1.7 " + path.name.encode())
+        assert wait_for(lambda: {status(p.name) for p in (first, later)} == {FileStatus.PRESENT})
+        first.unlink()  # while Magnet watches
+        assert wait_for(lambda: status(first.name) is FileStatus.MISSING)
+    finally:
+        engine.stop()
+    later.unlink()  # while it does not
+    engine = make_engine(settings, home, windows).start()
+    try:
+        assert wait_for(lambda: status(later.name) is FileStatus.MISSING)
+        out = searched("atlas")  # also while the engine runs, and without asking for missing ones
+    finally:
+        engine.stop()
+    assert "2 files, newest first:" in out
+    for path in (first, later):
+        assert f"  last seen {path}  (not there any more)\n" in out
+    assert searched("atlas", "--status", "present").endswith("No files found.\n")
 
 
 def test_restart_catches_up_and_respects_exclusions_and_pause(

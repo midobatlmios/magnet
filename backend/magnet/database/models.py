@@ -253,10 +253,11 @@ def is_mapped(name: str | None, type_: str, _parents: object = None) -> bool:
 
 
 class FileSearchRow(Base):
-    """What a file can be found by (spec §7, D39); written by ``search/index.py``.
+    """What a file can be found by (spec §7, D39, D42); written by ``search/index.py``.
 
-    Triggers copy every change into ``file_search_fts``. ``title_at`` is when the title
-    was seen: retention clears both together (D2a).
+    Triggers copy the text into ``file_search_fts``. ``title_at`` is when the title was
+    seen: retention clears both together (D2a). ``app`` is a process name in lower case;
+    it stays, as in ``context_log``.
     """
 
     __tablename__ = "file_search"
@@ -268,10 +269,12 @@ class FileSearchRow(Base):
     title: Mapped[str | None] = mapped_column(Text)
     title_at: Mapped[int | None] = mapped_column(Integer)
     domains: Mapped[str] = mapped_column(Text)
+    app: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (
         CheckConstraint("(title IS NULL) = (title_at IS NULL)", name="title_at"),
         Index("ix_file_search_titled", "title_at", sqlite_where=text("title IS NOT NULL")),
+        Index("ix_file_search_app", "app", sqlite_where=text("app IS NOT NULL")),
     )
 
 
@@ -540,11 +543,29 @@ class AttributionRow(Base):
         ),
         Index("ix_attributions_project_id", "project_id"),
         Index(
+            "ix_attributions_superseded_by",
+            "superseded_by",
+            sqlite_where=text("superseded_by IS NOT NULL"),
+        ),
+        Index(
             "ix_attributions_titled",
             "context_as_of",
             sqlite_where=text("has_titles = 1"),
         ),
     )
+
+
+class ProjectFocusRow(Base):
+    """A project picked in the tray, or null for "no focus" (spec §5.6 F, D50).
+    Append-only: when a choice ends by itself is read from ``context_log``."""
+
+    __tablename__ = "project_focus"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    set_at: Mapped[int] = mapped_column(Integer)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"))
+
+    __table_args__ = (Index("ix_project_focus_set_at", "set_at"),)
 
 
 class ReviewVerdict(StrEnum):

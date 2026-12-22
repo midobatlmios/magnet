@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}Not found{% endblock %}
+{% block main %}
+<h1>{% if status_code == 404 %}There is nothing here{% else %}This did not work{% endif %}</h1>
+<p>{% if status_code == 404 %}The page or the thing you asked for does not exist (any more).{% else %}Magnet did not understand this request.{% endif %} <a href="/">Go to the overview</a></p>
+{% endblock %}

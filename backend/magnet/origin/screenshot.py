@@ -107,6 +107,10 @@ class ForegroundHistory:
             while self._items and self._items[-1].ts - self._items[0].ts > self._keep:
                 self._items.popleft()
 
+    def clear(self) -> None:
+        with self._lock:
+            self._items.clear()
+
     def context_at(self, ts: int) -> ScreenshotContext | None:
         """Window in front at ``ts`` (skipping screenshot tools), or None."""
         with self._lock:

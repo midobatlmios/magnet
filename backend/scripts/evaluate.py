@@ -4,9 +4,14 @@ Read-only toward Magnet's database; safe while the engine is recording. The repo
 your files and window titles, so it is for your own screen. ``--save`` keeps the numbers
 (without any name, path or title) in ``evaluation/runs/`` to compare engines later.
 
+The right answers are your labels (``label.py``) and what you answered in Magnet itself.
+``--live`` does not run an engine: it judges what Magnet really decided at the time. Its
+numbers are the ones of the Accuracy page.
+
 Usage::
 
     python scripts/evaluate.py [--engine NAME] [--snapshot NAME] [--save]
+    python scripts/evaluate.py --live                        # the Accuracy page as text
     python scripts/evaluate.py [--engine NAME] --fixtures    # the invented files instead
     python scripts/evaluate.py --fixtures --accept           # set the bar for CI (M2.7)
 """
@@ -28,6 +33,7 @@ from magnet.core.clock import SystemClock  # noqa: E402
 from magnet.core.config import load_settings  # noqa: E402
 from magnet.core.errors import MagnetError  # noqa: E402
 from magnet.engine.gate import ro_urls  # noqa: E402
+from magnet.engine.inputs import attribution_settings  # noqa: E402
 from magnet.evaluation import fixtures, guard, snapshots  # noqa: E402
 from magnet.evaluation.evaluate import (  # noqa: E402
     ENGINES,
@@ -38,10 +44,11 @@ from magnet.evaluation.evaluate import (  # noqa: E402
     save_run,
 )
 from magnet.evaluation.label_cli import watched_folders  # noqa: E402
-from magnet.evaluation.labels import LabelStore  # noqa: E402
+from magnet.evaluation.labels import LabelStore, with_answers  # noqa: E402
+from magnet.evaluation.live import format_live, measure  # noqa: E402
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -54,7 +61,12 @@ def main() -> int:
     ap.add_argument(
         "--accept", action="store_true", help="with --fixtures: later engines must be this good"
     )
-    args = ap.parse_args()
+    ap.add_argument(
+        "--live", action="store_true", help="what Magnet really decided, as on the Accuracy page"
+    )
+    args = ap.parse_args(argv)
+    if args.live and (args.snapshot or args.save or args.fixtures):
+        ap.error("--live cannot be combined with --snapshot, --save or --fixtures")
     if args.accept and not args.fixtures:
         ap.error("--accept needs --fixtures")
     if args.accept and args.engine != list(ENGINES)[-1]:
@@ -88,6 +100,10 @@ def main() -> int:
         return 1
     db = create_engine(snapshot.url if snapshot else ro_urls(settings)[1])
     try:
+        if args.live:
+            with Session(db) as session:
+                print(format_live(measure(session, watched_folders())))
+            return 0
         store = LabelStore(BACKEND / "evaluation" / "labels")
         with Session(db) as session:
             labels = store.labels
@@ -95,6 +111,7 @@ def main() -> int:
                 labels = labels_for(session, labels, snapshot.created_at)
                 newer = len(store.labels) - len(labels)
                 print(f"Snapshot {snapshot.name} ({newer} newer labels left out)")
+            labels = with_answers(session, labels)
             run = evaluate(
                 session,
                 ENGINES[args.engine](),
@@ -102,6 +119,7 @@ def main() -> int:
                 idle_threshold_ms=settings.idle_threshold_s * 1000,
                 skip_folders=store.skip_folders(),
                 watched=watched_folders(),
+                settings=attribution_settings(settings),
             )
             print(format_report(run))
             if args.save:

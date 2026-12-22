@@ -91,6 +91,27 @@ def test_several_roots(tmp_path: Path) -> None:
     }
 
 
+def test_a_folder_watched_for_the_first_time_is_quiet(tmp_path: Path) -> None:
+    old, new = tmp_path / "Desktop", tmp_path / "Work"
+    write(old / "arrived while stopped.txt")
+    write(new / "years old.pdf")
+    edited = write(new / "known.txt", b"v1")
+    known = SnapshotKnownFiles(dict(scan_tree(str(new))))  # from when it was watched before
+    del known.files[str(new / "years old.pdf")]
+    time.sleep(0.02)
+    edited.write_bytes(b"v2 longer")
+    out: list[FileObservation] = []
+    result = catch_up(
+        [old, new], known, out.append, FakeClock(T0), last_run_ms=T0 - 1, new_roots=[str(new)]
+    )
+    assert names(out) == [
+        ("baseline", "created", "years old.pdf"),
+        ("startup", "created", "arrived while stopped.txt"),
+        ("startup", "modified", "known.txt"),
+    ]
+    assert (result.first_run, result.baseline, result.created, result.modified) == (False, 1, 1, 1)
+
+
 # ------------------------------------------------------------------ downloads in progress
 
 

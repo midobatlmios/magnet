@@ -36,6 +36,7 @@ from sqlalchemy.orm import Session
 from magnet.attribution.explanations import redact_titles
 from magnet.core.clock import Clock
 from magnet.core.logging import get_logger
+from magnet.database.engine import empty_wal
 from magnet.database.models import (
     AttributionRow,
     ContextLogRow,
@@ -195,14 +196,23 @@ class RetentionJob:
         db: Engine | None = None,
         batch_size: int = BATCH_SIZE,
     ) -> None:
-        cutoff_ms(0, retention_days)  # validate early
         self._queue = queue
         self._clock = clock
-        self._days = retention_days
+        self.days = retention_days
         self._db = db
         self._batch = batch_size
         self.last_result: RetentionResult | None = None
         self.last_run_ms: int | None = None
+
+    @property
+    def days(self) -> int:
+        """May be changed at any time; the next run uses it."""
+        return self._days
+
+    @days.setter
+    def days(self, retention_days: int) -> None:
+        cutoff_ms(0, retention_days)  # refuse a wrong value now
+        self._days = retention_days
 
     def run(self) -> RetentionResult:
         now = self._clock.now_ms()
@@ -214,7 +224,12 @@ class RetentionJob:
             if max(step.counts) < self._batch:
                 break
         if total.total and self._db is not None:
-            self._truncate_wal(self._db)
+            # A later run that changes rows tries again if a reader was busy, and SQLite
+            # overwrites the log from the start after any full checkpoint.
+            try:
+                empty_wal(self._db)
+            except Exception:
+                log.exception("wal checkpoint after retention failed")
         self.last_result, self.last_run_ms = total, now
         log.info(
             "title retention pass",
@@ -226,20 +241,3 @@ class RetentionJob:
             },
         )
         return total
-
-    @staticmethod
-    def _truncate_wal(db: Engine) -> None:
-        """Best effort: fold the WAL into the main file and empty it.
-
-        Busy readers can make it partial; the next run that changes rows tries again,
-        and SQLite overwrites the WAL from the start after any full checkpoint.
-        """
-        try:
-            # Raw connection: no transaction around it (a checkpoint cannot run in one).
-            raw = db.raw_connection()
-            try:
-                raw.cursor().execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
-            finally:
-                raw.close()
-        except Exception:
-            log.exception("wal checkpoint after retention failed")

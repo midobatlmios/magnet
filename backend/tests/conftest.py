@@ -11,6 +11,10 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import Engine
+from sqlalchemy.orm import Session
+
+from tests.demo import Demo
+from tests.web import NOW, Browser
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -88,3 +92,29 @@ def engine(migrated_db: Path) -> Iterator[Engine]:
     eng = create_db_engine(migrated_db)
     yield eng
     eng.dispose()
+
+
+# ------------------------------------------------------------------ for the web pages
+
+
+@pytest.fixture
+def s(engine: Engine) -> Iterator[Session]:
+    with Session(engine) as session:
+        yield session
+
+
+@pytest.fixture
+def d(s: Session) -> Demo:
+    """Invented files and projects, in the session ``s``."""
+    return Demo(s, NOW)
+
+
+@pytest.fixture
+def web(engine: Engine, migrated_db: Path) -> Iterator[Browser]:
+    """A signed-in browser on the same database (commit ``s`` first)."""
+    from magnet.core.clock import FakeClock
+    from magnet.core.config import load_settings
+
+    browser = Browser(engine, load_settings(data_dir=migrated_db.parent), FakeClock(NOW)).sign_in()
+    yield browser
+    browser.close()

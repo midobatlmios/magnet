@@ -17,10 +17,12 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
 from magnet.core.clock import Clock
+from magnet.core.files import when_free
 from magnet.core.logging import get_logger
 
 log = get_logger(__name__)
@@ -63,7 +65,7 @@ class PauseControl:
     def resume(self) -> bool:
         """Resume recording. Returns True if it was paused."""
         was = self.status().paused
-        self.path.unlink(missing_ok=True)
+        when_free(lambda: self.path.unlink(missing_ok=True))
         if was:
             log.info("recording resumed")
         return was
@@ -99,6 +101,6 @@ class PauseControl:
 
     def _write(self, data: dict[str, int | None]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")
+        tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
         tmp.write_text(json.dumps(data), encoding="utf-8")
-        tmp.replace(self.path)  # atomic on the same volume
+        when_free(lambda: tmp.replace(self.path))  # atomic on the same volume

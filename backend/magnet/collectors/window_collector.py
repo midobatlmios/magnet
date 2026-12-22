@@ -176,6 +176,11 @@ class WindowCollector:
             self._send(ContextEvent.POLL, info)
             return True
 
+    def start_over(self) -> None:
+        """The log was emptied: the next poll records the window in front again."""
+        with self._lock:
+            self._current = None
+
     # ------------------------------------------------------------ internals
 
     def _same_as_current(self, info: WindowInfo) -> bool:

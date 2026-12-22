@@ -121,6 +121,8 @@ def test_filters_know_their_place_in_the_text() -> None:
         ("the plan (final).", (), ("plan", "final")),
         ('"logo pdf', (TypeFilter("pdf"),), ("logo",)),
         (".psd logo", (), (".psd", "logo")),
+        ("invoice - final & c++", (), ("invoice", "final", "c++")),
+        ('"-" invoice', (), ("-", "invoice")),
         ("files", (), ("files",)),  # nothing else: then it is what was meant
         ("", (), ()),
         ('"" , ()', (), ()),
@@ -174,6 +176,23 @@ def test_apps_can_be_added() -> None:
     query = parse("in BizagiModeler", TUESDAY, apps=apps)
     assert query.filters == (AppFilter("bizagimodeler", ("bizagimodeler.exe",)),)
     assert parse("in Photoshop", TUESDAY, apps={}).words == ("Photoshop",)
+
+
+def test_a_known_project_needs_no_quotes() -> None:
+    known = ["Smart Task Manager", "Smart", "Smart  Task", "C++ (old) tests", " "]
+
+    def names(text: str) -> tuple[tuple[Filter, ...], tuple[str, ...]]:
+        query = parse(text, TUESDAY, projects=known)
+        return query.filters, query.words
+
+    assert names("project:smart task manager pdf") == (
+        (ProjectFilter("smart task manager"), TypeFilter("pdf")),
+        (),
+    )
+    assert names("project:Smart task list") == ((ProjectFilter("Smart task"),), ("list",))
+    assert names("project:Smart Tasks") == ((ProjectFilter("Smart"),), ("Tasks",))
+    assert names("project:C++ (old) tests") == ((ProjectFilter("C++ (old) tests"),), ())
+    assert names("smart task manager") == ((), ("smart", "task", "manager"))
 
 
 def test_another_language_is_only_another_table() -> None:

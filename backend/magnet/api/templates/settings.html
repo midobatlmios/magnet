@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% set token %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endset %}
+{% block main %}
+<h1>Settings</h1>
+<p class="muted">Changes work at once.</p>
+
+<h2 id="folders">Watched folders</h2>
+<p class="muted">New files in these folders, and in the folders inside them, are linked to your projects.</p>
+<form class="row" method="post" action="/settings/folders">{{ token }}
+  {% for name, label in known.items() %}<label><input type="checkbox" name="known" value="{{ name }}"{% if name in settings.watched_known_folders %} checked{% endif %}> {{ label }}</label>
+  {% endfor %}
+  <button>Save</button>
+</form>
+{% if settings.extra_watched_folders %}
+<form method="post" action="/settings/folders">{{ token }}
+<table>{% for path in settings.extra_watched_folders %}
+  <tr><td class="path">{{ path }}</td><td class="r"><button class="plain" name="remove" value="{{ path }}" aria-label="Stop watching {{ path }}">Remove</button></td></tr>{% endfor %}
+</table></form>
+{% endif %}
+<form class="row" method="post" action="/settings/folders">{{ token }}
+  <input class="grow" name="add" aria-label="Another folder to watch" placeholder="Another folder, for example D:\Work" required> <button>Watch folder</button>
+</form>
+
+<h2 id="roots">Where projects are looked for</h2>
+<p class="muted">For <code>magnet project discover</code>, which proposes the projects it finds there.</p>
+{% if roots or ignored %}
+<form method="post" action="/settings/roots">{{ token }}
+<table>
+  {% for root in roots %}
+  <tr><td class="path">{{ root.path }} <span class="muted small">{{ root.scan_depth }} {{ "level" if root.scan_depth == 1 else "levels" }} deep</span></td><td class="r"><button class="plain" name="remove" value="{{ root.path }}" aria-label="Do not look in {{ root.path }}">Remove</button></td></tr>
+  {% endfor %}
+  {% for path in ignored %}
+  <tr><td class="path">{{ path }} <span class="muted small">never proposed</span></td><td class="r"><button class="plain" name="propose" value="{{ path }}" aria-label="Propose {{ path }} again">Propose again</button></td></tr>
+  {% endfor %}
+</table></form>
+{% endif %}
+<form class="row" method="post" action="/settings/roots">{{ token }}
+  <input class="grow" name="add" aria-label="Folder to look for projects in" placeholder="A folder with projects in it, for example C:\work" required>
+  <label>Levels <input class="short" type="number" name="depth" min="1" max="6" value="3"></label> <button>Look here</button>
+</form>
+
+<h2 id="exclusions">Never recorded</h2>
+<p class="muted">Magnet keeps no name and no title of these windows, and nothing about these files. It never reads your browser's history.</p>
+{% if private_apps %}
+<form class="row" method="post" action="/settings/exclusions">{{ token }}<input type="hidden" name="kind" value="process">
+  <span>Mail and chat apps seen on this PC:</span>
+  {% for app, name in private_apps %}<button name="pattern" value="{{ app }}">Exclude {{ name }}</button>{% endfor %}
+</form>
+{% endif %}
+<form class="row" method="post" action="/settings/exclusions">{{ token }}
+  <select name="kind" aria-label="Kind">{% for kind, (label, _) in kinds.items() %}<option value="{{ kind.value }}">{{ label }}</option>{% endfor %}</select>
+  <input class="grow" name="pattern" aria-label="What to leave out" list="apps" placeholder="{{ kinds.values()|map(attribute=1)|join(", or ") }}" required>
+  <datalist id="apps">{% for app in apps %}<option value="{{ app }}">{% endfor %}</datalist>
+  <button>Exclude</button>
+</form>
+{% macro excluded(some) %}
+<form method="post" action="/settings/exclusions">{{ token }}
+<table class="kinds">
+  {% for rule in some %}
+  <tr><td class="muted">{{ kinds[rule.kind][0] }}</td><td class="path">{{ rule.pattern }}{% if not rule.enabled %} <span class="warn">(off: it is recorded)</span>{% endif %}</td>
+    <td class="r">{% if not rule.enabled %}<button class="plain" name="on" value="{{ rule.id }}" aria-label="Turn on {{ rule.pattern }}">Turn on</button>{% elif rule.standard %}<button class="plain" name="off" value="{{ rule.id }}" aria-label="Turn off {{ rule.pattern }}">Turn off</button>{% else %}<button class="plain" name="remove" value="{{ rule.id }}" aria-label="Remove {{ rule.pattern }}">Remove</button>{% endif %}</td></tr>
+  {% endfor %}
+</table></form>
+{% endmacro %}
+{% set standard_ones = rules|selectattr("standard")|selectattr("enabled")|list %}
+{% set others = rules|rejectattr("id", "in", standard_ones|map(attribute="id")|list)|list %}
+{% if others %}{{ excluded(others) }}{% endif %}
+{% if standard_ones %}<details class="more"><summary>{{ standard_ones|length }} standard exclusions: password managers, private windows, sign-in and bank pages</summary>
+{{ excluded(standard_ones) }}</details>{% endif %}
+<p class="muted small">An exclusion works from now on. What was recorded before stays until you delete it below. A window title can be a pattern (a regular expression).</p>
+
+<h2 id="titles">Window titles</h2>
+<form class="row" method="post" action="/settings/titles">{{ token }}
+  <label>Delete them after <input class="short" type="number" name="days" min="1" max="3650" value="{{ settings.title_retention_days }}" required> days</label> <button>Save</button>
+</form>
+<p class="muted small">Magnet needs them only for its decisions. Which project a file or a session belongs to is kept.</p>
+
+<h2 id="learned">Learned from your answers</h2>
+{% if learned %}
+<p class="muted">Delete what is wrong. Later answers can teach it again.</p>
+<form method="post" action="/settings/learned">{{ token }}
+<div class="scroll"><table>
+  <tr><th>When a file</th><th>it points to</th><th class="r">Your answers</th><th class="r">Strength</th><th></th></tr>
+  {% for a, project, strength in learned %}
+  <tr><td class="path">{{ "comes from" if a.kind.value == "domain" else "has in its name" }} <strong>{{ a.value }}</strong></td><td>{{ project }}</td><td class="r">{{ a.agree }} for{% if a.disagree %}, {{ a.disagree }} against{% endif %}</td><td class="r">{{ "%.2f"|format(strength) }}</td>
+    <td class="r"><button class="plain" name="forget" value="{{ a.kind.value }}:{{ a.value }}" aria-label="Delete {{ a.value }}">Delete</button></td></tr>
+  {% endfor %}
+</table></div></form>
+{% if learned_total > learned|length %}<p class="muted small">The strongest {{ learned|length }} of {{ learned_total|count }}.</p>{% endif %}
+{% else %}<p class="muted">Nothing yet. Magnet learns when you say in the inbox which project a file belongs to.</p>{% endif %}
+
+<h2 id="thresholds">Advanced: when Magnet decides</h2>
+<p class="muted">Every project gets a score from 0 to 1 for a file. Higher values give fewer mistakes and more files in the inbox.</p>
+<form method="post" action="/settings/thresholds">{{ token }}
+  {% for name, label, help in (
+    ("auto_min_score", "Decide from a score of", "The best project needs at least this score."),
+    ("auto_min_margin", "And a lead of", "So much more than the next project."),
+    ("unsure_min_score", "Show a guess from", "Below it, the inbox shows no guess.")) %}
+  <div class="field"><label for="{{ name }}">{{ label }}</label><input class="short" id="{{ name }}" type="number" name="{{ name }}" min="0" max="1" step="0.01" value="{{ settings[name] }}" required>
+    <p class="help muted small">{{ help }} Standard: {{ standard(name) }}</p></div>
+  {% endfor %}
+  <p class="row"><button>Save</button> <button name="standard" value="1" formnovalidate>Use the standard values</button></p>
+</form>
+<p class="muted small">They count for new files. To decide older files again that nobody checked: <code>magnet reattribute --all</code></p>
+
+<h2 id="delete">Delete the history</h2>
+<form method="post" action="/settings/delete" data-sure="Delete it for ever? This cannot be undone.">{{ token }}
+  <p><label><input type="radio" name="what" value="activity" checked> The activity: which apps and windows were in front, and the work sessions. Your files keep their projects and the reasons for them, without window titles.</label></p>
+  <p><label><input type="radio" name="what" value="everything"> Everything Magnet recorded: also the list of files, where they came from, the decisions and your answers. Your projects and these settings stay. Your files themselves are never touched.</label></p>
+  <p class="row"><label><input type="checkbox" name="sure" value="1" required> I know that this cannot be undone</label> <button class="danger">Delete</button></p>
+</form>
+{% if copies %}<p class="muted small">{{ copies }} {{ "copy" if copies == 1 else "copies" }} of the database, made for testing with <code>magnet eval snapshot</code>, {{ "is" if copies == 1 else "are" }} not deleted by this. See <code>magnet eval list</code>.</p>{% endif %}
+<p class="muted small">The settings are kept in <span class="path">{{ file }}</span>.</p>
+{% endblock %}

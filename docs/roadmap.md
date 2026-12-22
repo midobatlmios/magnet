@@ -193,25 +193,25 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 - [x] **M4.1 FTS5 table + migration** — names, titles at arrival, origin domains. (+ extend `privacy/retention.py` to clear expired titles from the FTS index, D2a) → `search/index.py`, migration 0010, D39.
 - [x] **M4.2 Query parser: dates** — table-driven. → `search/dates.py`, D40.
 - [x] **M4.3 Query parser: types, sources, context** (`project:`, `in Photoshop`, `from github.com`). → `search/parser.py`, D41.
-- [ ] **M4.4 Query execution + filters** — `search/query.py`.
-- [ ] **M4.5 `magnet search` CLI** — shows parsed filters.
-- [ ] **M4.6 Project history** — `project_events`, collapse repeats.
-- [ ] **M4.7 Performance test** — 100,000 synthetic records < 200 ms.
-- [ ] **🚪 GATE M4** — missing files found with last known path; parsed filters always shown; < 200 ms on 100k records.
+- [x] **M4.4 Query execution + filters** — `search/query.py`. → also migration 0011 (app at arrival), D42.
+- [x] **M4.5 `magnet search` CLI** — shows parsed filters. → `search/cli.py`, D43.
+- [x] **M4.6 Project history** — collapse repeats. → `search/history.py`, `magnet project history`; made on reading, no `project_events` table, D44.
+- [x] **M4.7 Performance test** — 100,000 synthetic records < 200 ms. → `scripts/search_speed.py`: highest median 135 ms.
+- [x] **🚪 GATE M4** — missing files found with last known path; parsed filters always shown; < 200 ms on 100k records. **Signed off by the user, 2026-12-22.**
 
 ---
 
 ## M5 — Web UI and tray (spec §8, §10)
 
-- [ ] **M5.1 FastAPI app + local web security** — 127.0.0.1 bind, one-time token → SameSite=Strict cookie, Host + Origin checks, CSRF, CSP, no CORS.
+- [x] **M5.1 FastAPI app + local web security** — 127.0.0.1 bind, one-time token → SameSite=Strict cookie, Host + Origin checks, CSRF, CSP, no CORS. → `api/security.py`, `magnet open`, D45.
   Done when: tests reject wrong Host, foreign Origin, missing session, missing CSRF.
-- [ ] **M5.2 Inbox page** — keyboard (J/K, 1–9, N, X, O, Enter), bulk actions, every action records a review.
-- [ ] **M5.3 Dashboard**
-- [ ] **M5.4 Search page** — chips + filters.
-- [ ] **M5.5 Projects pages** — list + detail with history.
-- [ ] **M5.6 Accuracy page** — numbers match evaluate.py; "review a sample".
-- [ ] **M5.7 Settings page**
-- [ ] **M5.8 Tray** — pause/resume, pause 1 h, open Magnet, focus, status, exit.
+- [x] **M5.2 Inbox page** — keyboard (J/K, 1–9, N, X, O, Enter), bulk actions, every action records a review. → `engine/inbox.py`, D46.
+- [x] **M5.3 Dashboard** → `engine/overview.py`, page "Overview".
+- [x] **M5.4 Search page** — chips + filters. → `search/meaning.py`.
+- [x] **M5.5 Projects pages** — list + detail with history. (+ add and edit a project, `projects/folders.py`)
+- [x] **M5.6 Accuracy page** — numbers match evaluate.py; "review a sample". → `evaluation/live.py`, `scripts/evaluate.py --live`, D47.
+- [x] **M5.7 Settings page** → `core/settings_file.py`, `engine/forget.py`, migration 0012, D48, D49.
+- [x] **M5.8 Tray** — pause/resume, pause 1 h, open Magnet, focus, status, exit. → `desktop/`, `engine/focus.py`, migration 0013, D50.
 - [ ] **🚪 GATE M5** — inbox clearable by keyboard alone; security tests pass; accuracy figures match evaluate.py.
 
 ---
@@ -223,7 +223,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 - [ ] **M6.3 Cross-volume "probable" matching**
 - [ ] **M6.4 Optional USN journal** — only with elevation.
 - [ ] **M6.5 Integrity checks + daily backups (keep 7)**
-- [ ] **M6.6 Start at login + crash watchdog** (3 restarts/hour). Track the real engine PID (from `magnet.lock`), not the venv launcher's (found in M1.2).
+- [ ] **M6.6 Start at login + crash watchdog** (3 restarts/hour). Track the real engine PID (from `magnet.lock`), not the venv launcher's (found in M1.2). "Exit" in the tray is a clean stop, not a crash: do not start Magnet again after it (M5.8).
 - [ ] **M6.7 Kill-during-write test**
 - [ ] **M6.8 Release build, per-user install** — ⚠ Smart App Control (D13)
   First prototype: plain `.py` files launched by the signed `pythonw.exe` (no PyInstaller `.exe`). Check it starts at login on this PC with Smart App Control on. Only if that fails: PyInstaller + code signing, or the user's choice on Smart App Control.

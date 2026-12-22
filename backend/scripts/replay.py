@@ -28,10 +28,10 @@ from sqlalchemy.orm import Session  # noqa: E402
 from magnet.core.clock import ms_to_datetime  # noqa: E402
 from magnet.core.config import load_settings  # noqa: E402
 from magnet.core.errors import MagnetError  # noqa: E402
+from magnet.core.terminal import clean  # noqa: E402
 from magnet.engine.gate import ro_urls  # noqa: E402
 from magnet.evaluation import snapshots  # noqa: E402
 from magnet.evaluation.evaluate import labels_for  # noqa: E402
-from magnet.evaluation.label_cli import clean  # noqa: E402
 from magnet.evaluation.labels import LabelStore, eligible  # noqa: E402
 from magnet.evaluation.replay import Case, cases  # noqa: E402
 

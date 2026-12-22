@@ -16,6 +16,10 @@ of 0.8 (``families.learned_strength``).
 Only the newest review of each file counts, skipped reviews teach nothing, and ``learn``
 uses only reviews made **before** ``as_of``: replay must not learn from the future (D5).
 
+The user can delete an association (settings page). From then on the reviews made before
+do not count for that feature any more; later ones teach it again. A decision about a
+file that arrived before the deletion still sees them, as it did at the time.
+
 Window patterns are not learned: a pattern is a piece of a window title, and keeping it
 would keep title text past the 30-day retention (D2).
 """
@@ -42,6 +46,15 @@ class ReviewFact:
     project_id: int | None  # None: the file belongs to no project
     hosts: frozenset[str] = frozenset()
     tokens: frozenset[str] = frozenset()
+    # Features the user deleted after this review, and when.
+    forgotten: frozenset[tuple[LearnedKind, str, int]] = frozenset()
+
+    def features(self, as_of: int) -> list[tuple[LearnedKind, str]]:
+        """What this review still teaches at ``as_of``."""
+        gone = {(kind, value) for kind, value, at in self.forgotten if at < as_of}
+        found = [(LearnedKind.DOMAIN, h) for h in self.hosts]
+        found += [(LearnedKind.TOKEN, t) for t in token_features(self.tokens)]
+        return [f for f in found if f not in gone]
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,9 +81,7 @@ def learn(facts: Iterable[ReviewFact], as_of: int) -> Learned:
     # feature -> answers given for it (a project id, or None for "no project")
     answers: dict[tuple[LearnedKind, str], list[int | None]] = {}
     for f in used:
-        features = [(LearnedKind.DOMAIN, h) for h in f.hosts]
-        features += [(LearnedKind.TOKEN, t) for t in token_features(f.tokens)]
-        for feature in features:
+        for feature in f.features(as_of):
             answers.setdefault(feature, []).append(f.project_id)
     associations: list[LearnedAssociation] = []
     for (kind, value), said in sorted(answers.items()):

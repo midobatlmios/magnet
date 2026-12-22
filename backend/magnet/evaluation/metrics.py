@@ -78,6 +78,29 @@ class Ratio:
 
 
 @dataclass(frozen=True, slots=True)
+class Shown:
+    """A percentage as people read it, never without its size and range (spec §11.1)."""
+
+    value: str
+    counted: str
+    range: str
+
+
+def _number(x: float) -> str:
+    return f"{x:,.1f}".removesuffix(".0")
+
+
+def shown(r: Ratio) -> Shown | None:
+    """None: there is nothing to show yet."""
+    if r.value is None or r.interval is None:
+        return None
+    low, high = r.interval
+    return Shown(
+        f"{r.value:.1%}", f"{_number(r.hits)} of {_number(r.total)}", f"{low:.0%} to {high:.0%}"
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class Judged:
     """One decision with what is needed to judge it."""
 

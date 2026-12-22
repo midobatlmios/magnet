@@ -6,7 +6,8 @@ Run once when the engine starts, *before* the live watcher's events are trusted:
   watched folders is a ``baseline`` — recorded so Magnet can follow those files
   from now on, but never attributed and never sent to the inbox. Without this the
   first start would flood the inbox with every existing file (≈ 2,900 on the dev
-  machine, mostly project sources).
+  machine, mostly project sources). A folder that is watched for the first time later on
+  (``new_roots``) starts in the same quiet way.
 - **Later runs**: the folders are compared with what was recorded; differences are
   emitted with ``source="startup"`` — files that arrived (or changed, or vanished)
   while Magnet was off. They carry no live context, so they go to the inbox
@@ -21,8 +22,8 @@ recorded as an empty file.
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Iterable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from magnet.collectors.downloads import DownloadTracker, is_temp_name
@@ -66,6 +67,7 @@ def catch_up(
     last_run_ms: int | None,
     tracker: DownloadTracker | None = None,
     skip_dirs: Iterable[str] = DEFAULT_SKIP_DIRS,
+    new_roots: Collection[str] = (),
 ) -> CatchUpResult:
     """Bring the record up to date with the disk. Emits observations; returns counts."""
     now = clock.now_ms()
@@ -76,15 +78,15 @@ def catch_up(
             for temp in find_temp_downloads(root, skip):
                 tracker.process(FileObservation(now, FileEventKind.CREATED, temp, root))
                 result.pending_downloads += 1
-        on_disk = scan_tree(root, skip)
-        if result.first_run:
-            for path in sorted(on_disk):
-                _send(
-                    emit, FileObservation(now, FileEventKind.CREATED, path, root, source="baseline")
-                )
+        quiet = result.first_run or root in new_roots
+        differences = diff(
+            root, scan_tree(root, skip), known.known_under(root), now, root, source="startup"
+        )
+        for obs in differences:
+            if quiet and obs.kind is FileEventKind.CREATED:
+                _send(emit, replace(obs, source="baseline"))
                 result.baseline += 1
-            continue
-        for obs in diff(root, on_disk, known.known_under(root), now, root, source="startup"):
+                continue
             _send(emit, obs)
             if obs.kind is FileEventKind.CREATED:
                 result.created += 1

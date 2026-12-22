@@ -17,11 +17,13 @@ from sqlalchemy.orm import Session
 from magnet.collectors.known_folders import resolve_watched_folders, watch_roots
 from magnet.collectors.rescan import diff, scan_tree
 from magnet.core.config import Settings
+from magnet.database.engine import read_only_url
 from magnet.database.repositories import files as files_repo
 from magnet.database.repositories.exclusions import load_exclusion_set
 from magnet.engine.engine import FOOTPRINT_FILE, FOOTPRINT_S
 from magnet.engine.session_log import PowerEvent, ended_by_windows, read_power_events
 from magnet.launch import STARTUP_LOG
+from magnet.privacy import rules
 
 MAX_STEP_S = 2.5 * FOOTPRINT_S  # a longer gap = machine asleep or engine off: not counted
 
@@ -121,15 +123,18 @@ def missed(settings: Settings, db_url: str) -> dict[str, int]:
 
 
 def exclusion_leaks(con: sqlite3.Connection, db_url: str) -> int:
+    """Windows that the exclusions in force should have kept out."""
     eng = create_engine(db_url)
     try:
         with Session(eng) as s:
             excl = load_exclusion_set(s)
+            since = rules.changed_at(s)
     finally:
         eng.dispose()
     rows = con.execute(
         "SELECT process_name, exe_path, window_title FROM context_log WHERE excluded = 0 "
-        "AND process_name IS NOT NULL"
+        "AND process_name IS NOT NULL AND ts > ?",
+        (since,),
     )
     return sum(1 for p, e, t in rows if excl.window_excluded(p, e, t))
 
@@ -175,7 +180,7 @@ def last_access_updates() -> str:
 def ro_urls(settings: Settings) -> tuple[str, str]:
     """(sqlite3 URI, SQLAlchemy URL) opening magnet.db read-only."""
     uri = f"{settings.db_path.as_uri()}?mode=ro"
-    return uri, f"sqlite+pysqlite:///file:{settings.db_path.as_posix()}?mode=ro&uri=true"
+    return uri, read_only_url(settings.db_path)
 
 
 def full_report(settings: Settings, *, scan_disk: bool = True) -> dict[str, Any]:

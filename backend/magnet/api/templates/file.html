@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_file.html" import meta, gone as gone_mark, opening, answers %}
+{% set file = item.file %}
+{% block title %}{{ file.name }}{% endblock %}
+{% block main %}
+<div class="item current" data-file="{{ file.public_id }}">
+<div class="head">
+  <div><h1>{{ file.name }}</h1><p class="muted">{{ meta(file) }}{{ gone_mark(file) }}</p></div>
+  {{ opening(file, csrf) }}
+</div>
+<dl class="facts">
+  <dt>Project</dt><dd>
+    {%- if file.project %}{{ file.project }}{% elif item.skipped %}Left out{% elif file.reviewed %}None{% else %}Not known{% endif %}
+    {%- if file.reviewed %} <span class="muted">(you said so)</span>{% endif %}</dd>
+  <dt>{% if file.status.value == "present" %}Path{% else %}Last seen at{% endif %}</dt><dd>{{ file.path }}</dd>
+  <dt>{% if file.baseline %}Created{% else %}Arrived{% endif %}</dt><dd>{{ file.arrived_at|exact }}{% if file.baseline %} <span class="muted">(it was here before Magnet)</span>{% endif %}</dd>
+  {% if file.app %}<dt>In front then</dt><dd>{{ file.app|app }}{% if file.title %}: “{{ file.title }}”{% endif %}</dd>{% endif %}
+  {% if file.domains %}<dt>From</dt><dd>{{ file.domains|join(", ") }}</dd>{% endif %}
+</dl>
+
+{% if item.explanation %}
+<h2>What Magnet decided</h2>
+<ul class="plain">{% for line in item.explanation %}<li>{{ line }}</li>{% endfor %}</ul>
+{% endif %}
+
+{% if file.outcome %}
+<h2>{% if file.reviewed or item.skipped %}Change your answer{% else %}Which project is it for?{% endif %}</h2>
+<form class="row act" method="post" action="/files/{{ file.public_id }}/answer">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {{ answers(item.choices) }}
+</form>
+{% else %}
+<p class="muted">Magnet made no decision about this file{% if file.baseline %}, because it was here before Magnet{% endif %}. It belongs to a project if it lies in the project's folder.</p>
+{% endif %}
+</div>
+{% endblock %}

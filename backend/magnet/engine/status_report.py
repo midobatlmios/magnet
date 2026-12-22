@@ -50,6 +50,8 @@ LABELS = {
     "downloads": "download tracker",
     "pipeline": "file pipeline",
     "retention": "title retention",
+    "web": "web page",
+    "tray": "tray icon",
 }
 
 
@@ -201,6 +203,10 @@ def _component_detail(key: str, c: dict[str, Any]) -> str:
             if c.get("search_titles") is not None:
                 cleared += f" + {n('search_titles')}"
             return f"last pass cleared {cleared} titles"
+        case "web":
+            return f"port {c['port']} (open it: magnet open)" if c.get("port") else ""
+        case "tray" if "shown" in c:
+            return "shown" if c["shown"] else "waiting for the Windows taskbar"
     return ""
 
 
@@ -212,7 +218,8 @@ def _component_checks(snap: dict[str, Any]) -> list[Check]:
         errors = int(c.get("errors") or 0) + int(c.get("failed") or 0)
         errors += int(c.get("stat_errors") or 0) + int(c.get("index_errors") or 0)
         if c.get("alive") is False:
-            checks.append(Check(name, "error", f"STOPPED | {detail}"))
+            why = detail or c.get("last_error") or "see the log"
+            checks.append(Check(name, "error", f"STOPPED | {why}"))
         elif errors:
             last = c.get("last_error")
             checks.append(

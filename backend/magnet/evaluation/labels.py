@@ -3,28 +3,39 @@
 ``labels.json`` is kept in git, so it holds only random public IDs and times: no file
 name, path or project name. Folders never asked about are the user's own paths and live
 next to it in ``skip_folders.txt``, which git ignores.
+
+What the user answers in Magnet itself (inbox, sample, file page) is a label too: the set
+grows by using Magnet (``with_answers``). Those answers stay in the database.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Sequence
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path, PureWindowsPath
 
-from sqlalchemy import select
+from sqlalchemy import func, inspect, select
 from sqlalchemy.orm import Session
 
 from magnet.collectors.downloads import is_temp_name
 from magnet.core.errors import MagnetError
 from magnet.core.observations import ContextEvent, OriginSource
 from magnet.database.models import (
+    AttributionRow,
     ContextLogRow,
     FileEventRow,
     FileEventSource,
     FileOriginRow,
     FileRow,
+    ProjectRow,
+    ReviewRow,
+    ReviewVerdict,
+    ReviewVia,
 )
+from magnet.database.repositories.attributions import current_project
+from magnet.projects.merge import merged
 
 LABELS_FILE = "labels.json"
 SKIP_FILE = "skip_folders.txt"
@@ -98,6 +109,63 @@ class LabelStore:
             (self._folder / SKIP_FILE).write_text(text, encoding="utf-8")
 
 
+# ------------------------------------------------------------------ answers given in Magnet
+
+
+@dataclass(frozen=True, slots=True)
+class Answer:
+    """The newest thing the user said about a file's current decision."""
+
+    file: str  # public_id
+    at: int
+    via: ReviewVia
+    project_id: int | None  # as it counts now (D29); None = no project
+    skipped: bool  # "leave it out"
+
+
+def answers(session: Session) -> dict[str, Answer]:
+    if not inspect(session.connection()).has_table(ReviewRow.__tablename__):
+        return {}  # a database from before M3.11
+    gone = merged(session)
+    rows = session.execute(
+        select(ReviewRow, AttributionRow.project_id, FileRow.public_id)
+        .join(AttributionRow, AttributionRow.id == ReviewRow.attribution_id)
+        .join(FileRow, FileRow.id == AttributionRow.file_id)
+        .where(AttributionRow.superseded_by.is_(None))
+        .order_by(ReviewRow.reviewed_at, ReviewRow.id)  # the newest one stays
+    )
+    found = {}
+    for review, decided, file in rows:
+        right = review.verdict is ReviewVerdict.CORRECT
+        found[file] = Answer(
+            file=file,
+            at=review.reviewed_at,
+            via=review.via,
+            project_id=current_project(decided if right else review.correct_project_id, gone),
+            skipped=review.verdict is ReviewVerdict.SKIPPED,
+        )
+    return found
+
+
+def with_answers(session: Session, labels: Mapping[str, Label]) -> dict[str, Label]:
+    """The hand-made labels and the answers given in Magnet; the newest one counts."""
+    given = answers(session).values()
+    together = Counter(a.at for a in given)  # answered in one go: one judgement (D23)
+    public = {
+        p.id: p.public_id for p in session.execute(select(ProjectRow.id, ProjectRow.public_id))
+    }
+    found = dict(labels)
+    for a in given:
+        old = found.get(a.file)
+        if old is not None and old.labelled_at >= a.at:
+            continue
+        found.pop(a.file, None)
+        if not a.skipped:
+            project = None if a.project_id is None else public[a.project_id]
+            found[a.file] = Label(project, a.at, f"answer {a.at}" if together[a.at] > 1 else None)
+    return found
+
+
 # ------------------------------------------------------------------ files to label
 
 
@@ -120,24 +188,31 @@ def eligible(session: Session, skip_folders: Iterable[str] = ()) -> list[Item]:
     """Files Magnet would have to decide on, oldest first.
 
     Not: files from before Magnet (D17), files that arrived inside a project folder
-    (trivially known, D1a), unfinished downloads, and the user's skipped folders.
+    (trivially known, D1a), unfinished downloads, the user's skipped folders, and files
+    the user left out in Magnet.
     """
     skipped = tuple(f.rstrip("\\/").casefold() + "\\" for f in skip_folders)
+    left_out = {a.file for a in answers(session).values() if a.skipped}
     items: list[Item] = []
-    rows = session.scalars(
-        select(FileRow)
+    first = (
+        select(FileEventRow.file_id, func.min(FileEventRow.id).label("id"))
+        .group_by(FileEventRow.file_id)
+        .subquery()
+    )
+    rows = session.execute(
+        select(FileRow, FileEventRow.new_path, FileEventRow.source)
+        .outerjoin(first, first.c.file_id == FileRow.id)
+        .outerjoin(FileEventRow, FileEventRow.id == first.c.id)
         .where(FileRow.baseline.is_(False), FileRow.in_project_path.is_(False))
         .order_by(FileRow.first_seen_at, FileRow.id)
     )
-    for row in rows:
-        first = session.execute(
-            select(FileEventRow.new_path, FileEventRow.source)
-            .where(FileEventRow.file_id == row.id)
-            .order_by(FileEventRow.id)
-            .limit(1)
-        ).first()
-        path = (first.new_path if first else None) or row.current_path
-        if is_temp_name(row.current_path) or path.casefold().startswith(skipped):
+    for row, arrived_as, source in rows:
+        path = arrived_as or row.current_path
+        if (
+            row.public_id in left_out
+            or is_temp_name(row.current_path)
+            or path.casefold().startswith(skipped)
+        ):
             continue
         items.append(
             Item(
@@ -146,7 +221,7 @@ def eligible(session: Session, skip_folders: Iterable[str] = ()) -> list[Item]:
                 path=path,
                 current_path=row.current_path,
                 arrived_at=row.first_seen_at,
-                live=first is not None and first.source is FileEventSource.WATCHER,
+                live=source is FileEventSource.WATCHER,
                 file_type=row.file_type,
             )
         )

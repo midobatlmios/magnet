@@ -14,6 +14,7 @@ from magnet.attribution import Decision, Outcome
 from magnet.attribution.decision import MagnetEngine
 from magnet.cli import main
 from magnet.core.observations import ContextEvent
+from magnet.database.engine import create_db_engine
 from magnet.database.models import (
     AttributionRow,
     ContextLogRow,
@@ -128,6 +129,26 @@ def test_cli_without_a_database(isolated_env: Path) -> None:
     out = io.StringIO()
     assert main(["reattribute", "--dry-run"], out=out, err=io.StringIO()) == 0
     assert "No database yet" in out.getvalue()
+
+
+@pytest.mark.parametrize("dry", [["--dry-run"], []])
+def test_cli_uses_the_users_own_limits(
+    isolated_env: Path, monkeypatch: pytest.MonkeyPatch, dry: list[str]
+) -> None:
+    def run_cli(*args: str) -> str:
+        out = io.StringIO()
+        assert main([*args], out=out, err=io.StringIO()) == 0
+        return out.getvalue()
+
+    run_cli("db", "upgrade")
+    db = create_db_engine(isolated_env / "Magnet" / "magnet.db")
+    with Session(db) as s, s.begin():
+        _, file_id = setup(s)
+        store(s, file_id, old_decision(), T)
+    db.dispose()
+    assert "unattributed -> auto" in run_cli("reattribute", "--dry-run").replace("  ", " ")
+    monkeypatch.setenv("MAGNET_AUTO_MIN_SCORE", "0.999")
+    assert "auto" not in run_cli("reattribute", *dry)
 
 
 def test_cli_dry_run_and_run(isolated_env: Path) -> None:

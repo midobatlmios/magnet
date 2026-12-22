@@ -31,6 +31,7 @@ from magnet.attribution import (
     Project,
 )
 from magnet.attribution.learning import ReviewFact, learn
+from magnet.core.config import Settings
 from magnet.core.errors import MagnetError
 from magnet.core.observations import ContextEvent, WindowObservation
 from magnet.database.models import (
@@ -44,6 +45,7 @@ from magnet.database.models import (
     ProjectPathRow,
     ProjectRow,
 )
+from magnet.engine.focus import focus_at
 
 _WINDOW_EVENTS = (ContextEvent.FOREGROUND, ContextEvent.TITLE_CHANGE, ContextEvent.POLL)
 
@@ -52,6 +54,15 @@ _WINDOW_EVENTS = (ContextEvent.FOREGROUND, ContextEvent.TITLE_CHANGE, ContextEve
 class BuiltInputs:
     inputs: AttributionInputs
     redacted_titles: int  # cleared by retention: the live engine saw more than this
+
+
+def attribution_settings(settings: Settings) -> AttributionSettings:
+    """What the user can change about a decision (settings page, "Advanced")."""
+    return AttributionSettings(
+        auto_min_score=settings.auto_min_score,
+        auto_min_margin=settings.auto_min_margin,
+        unsure_min_score=settings.unsure_min_score,
+    )
 
 
 def load_projects(session: Session) -> tuple[Project, ...]:
@@ -108,6 +119,7 @@ def build_inputs(
         file_activity=_activity(session, first, since, as_of),
         learned=learned.associations,
         learned_as_of=learned.as_of if learned.associations else None,
+        focus=focus_at(session, file.first_seen_at, idle_threshold_ms),
         settings=settings,
         context_as_of=as_of,
     )

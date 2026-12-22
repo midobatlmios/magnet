@@ -1,13 +1,14 @@
-"""The search index: what a file can be found by (spec §7, §9; roadmap M4.1, D39).
+"""The search index: what a file can be found by (spec §7, §9; roadmap M4.1, D39, D42).
 
 One ``file_search`` row per file:
 
 - ``names``: its name at arrival and, after a rename, its name now (one per line);
 - ``title``: the window in front when it arrived (for a screenshot, the window captured),
   with the time it was seen, so title retention can clear it (D2a);
+- ``app``: the process of that same window, in lower case;
 - ``domains``: the hosts it came from, without ``www.`` (one per line).
 
-Database triggers copy every change of a row into the full-text table
+Database triggers copy the names, title and domains into the full-text table
 ``file_search_fts``, so nothing else ever writes there.
 
 ``update`` runs in the transaction that records a file. ``SearchIndexJob`` adds the files
@@ -19,6 +20,7 @@ from __future__ import annotations
 import json
 import unicodedata
 from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import PureWindowsPath
 from urllib.parse import urlsplit
 
@@ -43,7 +45,7 @@ _FIRST_SOURCE = "SELECT source FROM file_events WHERE file_id = ? ORDER BY id LI
 # After an engine start or stop, a pause or a sleep nobody knows what is in front until
 # the next window record (as in attribution, D32), so those records are looked at too.
 _LAST_WINDOW = (
-    "SELECT window_title, ts FROM context_log WHERE ts <= ? AND event IN "
+    "SELECT process_name, window_title, ts FROM context_log WHERE ts <= ? AND event IN "
     "('foreground', 'title_change', 'poll', 'engine_start', 'engine_stop', 'paused', "
     "'unpaused', 'suspend', 'resume') ORDER BY ts DESC, id DESC LIMIT 1"
 )
@@ -69,32 +71,44 @@ def _host(url: str | None) -> str | None:
     return host.casefold().removeprefix("www.") if host else None
 
 
-def _title(
+@dataclass(frozen=True, slots=True)
+class _Window:
+    app: str | None = None
+    title: str | None = None
+    title_at: int | None = None  # set together with the title
+
+
+def _window(app: object, title: object, ts: int) -> _Window:
+    known_app = app.casefold() if isinstance(app, str) and app else None
+    if isinstance(title, str) and title:
+        return _Window(known_app, title, ts)
+    return _Window(known_app)
+
+
+def _window_at_arrival(
     conn: Connection, file_id: int, arrived_at: int, screenshot: str | None, is_screenshot: bool
-) -> tuple[str | None, int | None]:
-    """The title at arrival and when it was seen. Unknown unless the file arrived live."""
+) -> _Window:
+    """The window in front at arrival. Unknown unless the file arrived live."""
     if is_screenshot:
         try:
             raw = json.loads(screenshot or "")
         except ValueError:
-            return None, None
-        title = raw.get("window_title") if isinstance(raw, dict) else None
-        if not isinstance(title, str) or not title:
-            return None, None
-        return title, int(raw.get("context_at_ms") or arrived_at)
+            return _Window()
+        if not isinstance(raw, dict):
+            return _Window()
+        seen_at = int(raw.get("context_at_ms") or arrived_at)
+        return _window(raw.get("process_name"), raw.get("window_title"), seen_at)
     source = conn.exec_driver_sql(_FIRST_SOURCE, (file_id,)).scalar()
     if source != FileEventSource.WATCHER.value:
-        return None, None
-    window = conn.exec_driver_sql(_LAST_WINDOW, (arrived_at,)).first()
-    if window is None or not window[0]:
-        return None, None
-    return window[0], window[1]
+        return _Window()
+    last = conn.exec_driver_sql(_LAST_WINDOW, (arrived_at,)).first()
+    return _Window() if last is None else _window(*last)
 
 
 def update(session: Session, file_id: int) -> bool:
     """Bring one file's row up to date. True if something was written.
 
-    The title is set once, when the row is made: later changes do not move the arrival.
+    The window is set once, when the row is made: later changes do not move the arrival.
     """
     session.flush()  # earlier ORM changes in this transaction must be visible to SQL
     conn = session.connection()
@@ -117,12 +131,13 @@ def update(session: Session, file_id: int) -> bool:
         )
         return True
     shots = [o[4] for o in origins if o[0] == OriginSource.SCREENSHOT.value]
-    title, title_at = _title(
+    window = _window_at_arrival(
         conn, file_id, arrived_at, shots[0] if shots else None, is_screenshot=bool(shots)
     )
     conn.exec_driver_sql(
-        "INSERT INTO file_search (file_id, names, title, title_at, domains) VALUES (?, ?, ?, ?, ?)",
-        (file_id, names, title, title_at, domains),
+        "INSERT INTO file_search (file_id, names, title, title_at, domains, app) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (file_id, names, window.title, window.title_at, domains, window.app),
     )
     return True
 

@@ -13,9 +13,10 @@ from sqlalchemy.orm import Session
 from magnet.core.clock import FakeClock
 from magnet.core.errors import MagnetError
 from magnet.core.observations import ContextEvent, OriginSource
+from magnet.core.terminal import clean
 from magnet.database.models import ContextLogRow, FileEventSource, FileEventType
 from magnet.database.repositories import files as files_repo
-from magnet.evaluation.label_cli import Labeller, clean
+from magnet.evaluation.label_cli import Labeller
 from magnet.evaluation.labels import LabelStore, eligible, group, hints
 from magnet.projects import registry
 from magnet.projects.registry import ProjectChange

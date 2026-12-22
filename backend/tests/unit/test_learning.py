@@ -31,7 +31,7 @@ from magnet.database.models import (
 )
 from magnet.database.repositories import attributions
 from magnet.engine.decisions import store
-from magnet.engine.learned import load_facts
+from magnet.engine.learned import forget, forgotten, load_facts
 
 T = 1_000_000_000
 
@@ -186,6 +186,44 @@ def test_load_facts_reads_what_each_review_says(engine: Engine) -> None:
     ]  # the skipped review teaches nothing
     assert facts[0].hosts == {"docs.example"}
     assert facts[0].tokens == {"atlas", "report"}
+
+
+def test_a_deleted_association_stays_away_until_new_answers_teach_it(engine: Engine) -> None:
+    def answer(session: Session, n: int, at: int) -> None:
+        f = FileRow(
+            original_name=f"harbor {n}.pdf",
+            current_path=rf"C:\D\harbor {n}.pdf",
+            path_key=rf"c:\d\harbor {n}.pdf",
+            first_seen_at=T,
+            last_seen_at=T,
+        )
+        session.add(f)
+        session.flush()
+        decided = store(
+            session,
+            f.id,
+            MagnetEngine().decide(AttributionInputs(ArrivingFile(f.current_path, T), ())),
+            T,
+        )
+        attributions.review(session, decided, ReviewVerdict.INCORRECT, 1, ReviewVia.INBOX, at)
+
+    def words(session: Session, as_of: int) -> list[tuple[str, int]]:
+        return [(a.value, a.agree) for a in learn(load_facts(session), as_of).associations]
+
+    with Session(engine) as s:
+        s.add(ProjectRow(name="Harbor", created_at=1, updated_at=1))
+        s.flush()
+        answer(s, 1, T + 10)
+        answer(s, 2, T + 20)
+        assert words(s, T + 100) == [("harbor", 2)]
+        forget(s, LearnedKind.TOKEN, "harbor", T + 30)
+        assert words(s, T + 100) == []
+        assert words(s, T + 25) == [("harbor", 2)]  # decided before the deletion: as it was
+        answer(s, 3, T + 40)
+        assert words(s, T + 100) == [("harbor", 1)]  # only what was said since
+        forget(s, LearnedKind.TOKEN, "harbor", T + 50)
+        assert words(s, T + 100) == []
+        assert forgotten(s) == {(LearnedKind.TOKEN, "harbor"): T + 50}
 
 
 def test_load_facts_on_an_old_database(engine: Engine) -> None:

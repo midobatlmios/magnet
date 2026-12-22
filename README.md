@@ -4,7 +4,7 @@ A local-first project memory for Windows. Magnet watches how you work, links eac
 
 > Your computer remembers what you were working on, so you don't have to.
 
-**Status:** early development — Milestone 0 (foundation). Nothing runs yet.
+**Status:** in development. Milestones 0 to 5 are built: recording, linking files to projects, search, and the local web page with its tray icon. Next is Milestone 6 (reliability and release). Start it with `python -m magnet run`, open it with `python -m magnet open`.
 
 ## Principles (short)
 

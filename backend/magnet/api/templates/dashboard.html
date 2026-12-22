@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Overview{% endblock %}
+{% block main %}
+<div class="head">
+  <div>
+    <h1>{% if report.pause.paused %}Paused{% elif report.state != "running" %}Not recording{% elif stopped %}Something has stopped{% else %}Recording{% endif %}</h1>
+    <p class="muted">
+    {% if report.pause.paused %}
+      {%- if report.pause.until %}Nothing is recorded until {{ report.pause.until|when }}.{% else %}Nothing is recorded until you resume.{% endif %}
+    {% elif report.state == "running" and report.started_at_ms %}Since {{ report.started_at_ms|when }}.
+    {%- else %}The engine does not run.{% endif %}
+    </p>
+  </div>
+  <form class="row" method="post" action="/pause">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if report.pause.paused %}<button class="main" formaction="/resume">Resume</button>
+    {% else %}<button name="minutes" value="60">Pause for 1 hour</button> <button>Pause</button>{% endif %}
+  </form>
+</div>
+
+{% if stopped %}
+<div class="notice problem" role="alert">
+  {% for c in stopped %}<p><strong>{{ c.name }}</strong>: {{ c.detail }}</p>{% endfor %}
+  {% if report.state == "running" %}<p>Restart Magnet to start it again.</p>{% endif %}
+</div>
+{% endif %}
+{% for c in warnings %}<p class="notice caution">{{ c.name }}: {{ c.detail }}</p>{% endfor %}
+
+<dl class="facts">
+  <dt>Waiting in the inbox</dt><dd class="num"><a href="/inbox">{{ overview.waiting|count }}</a></dd>
+  <dt>Placed automatically</dt><dd class="num">{{ overview.automatic|count }}</dd>
+  <dt>Files followed</dt><dd class="num">{{ overview.files|count }}</dd>
+</dl>
+
+<h2>Projects</h2>
+{% if overview.projects %}
+<table>
+  <tr><th>Project</th><th>Stage</th><th class="r">Last activity</th></tr>
+  {% for p in overview.projects[:6] %}
+  <tr><td><a href="/projects/{{ p.public_id }}">{{ p.view.name }}</a></td><td>{{ p.view.stage or "" }}</td><td class="r">{{ p.last_activity|when }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p>No projects yet. <a href="/projects">Add the first one</a>, so that Magnet has something to link your files to.</p>{% endif %}
+
+<h2>Last file events</h2>
+{% if overview.events %}
+<table>
+  <tr><th>What</th><th>File</th><th class="r">When</th></tr>
+  {% for e in overview.events %}
+  <tr><td>{{ e.said }}{% if e.times > 1 %} <span class="muted small">{{ e.times }} times</span>{% endif %}</td><td class="path"><a href="/files/{{ e.file }}">{{ e.name }}</a></td><td class="r">{{ e.ts|when }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p>Nothing yet. New files in your watched folders will appear here.</p>{% endif %}
+
+<details class="parts"><summary>Every part of Magnet</summary>
+<div class="scroll"><table>
+  <tr><th>Part</th><th>State</th><th>Details</th></tr>
+  {% for c in report.checks %}
+  <tr><td>{{ c.name }}</td><td class="{{ {"ok": "ok", "warn": "warn", "error": "err"}[c.level] }}">{{ {"ok": "works", "warn": "look at it", "error": "stopped"}[c.level] }}</td><td class="muted small">{{ c.detail }}</td></tr>
+  {% endfor %}
+</table></div></details>
+{% endblock %}

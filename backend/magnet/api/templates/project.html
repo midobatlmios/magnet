@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% from "_file.html" import meta, gone %}
+{% block title %}{{ project.name }}{% endblock %}
+{% block main %}
+<div class="head">
+  <div><h1>{{ project.name }}</h1>
+  <p class="muted">{% if project.archived %}Archived. {% endif %}{% if project.stage %}{{ project.stage }}. {% endif %}{% if project.type %}{{ project.type }}. {% endif %}Last activity: {{ last|when }}.</p>
+  {% if project.description %}<p>{{ project.description }}</p>{% endif %}</div>
+  <p><a href="#edit">Edit</a></p>
+</div>
+
+<h2>What happened</h2>
+<p class="small">{% for n in periods %}{% if n == period %}<strong>{{ "a year" if n == 365 else n ~ " days" }}</strong>{% else %}<a href="{{ here }}?days={{ n }}">{{ "a year" if n == 365 else n ~ " days" }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+{% for start, lines in days %}
+<h3>{{ start|day }}</h3>
+<ul class="told">
+{% for line in lines %}
+  <li><time class="num muted" title="{{ line.entry.start|exact }}">{{ line.entry.start|clock }}</time>
+  {% if line.links|length == 1 %}<span><a href="/files/{{ line.links[0][0] }}">{{ line.entry }}</a></span>
+  {% elif line.links %}<details><summary>{{ line.entry }}</summary><ul class="plain">{% for id, name in line.links %}<li><a href="/files/{{ id }}">{{ name }}</a></li>{% endfor %}{% if line.entry.file_ids|length > line.links|length %}<li class="muted">and {{ (line.entry.file_ids|length - line.links|length)|count }} more</li>{% endif %}</ul></details>
+  {% else %}<span>{{ line.entry }}</span>{% endif %}</li>
+{% endfor %}
+</ul>
+{% else %}<p>Nothing in this period.</p>{% endfor %}
+
+<h2>Newest files</h2>
+{% if files %}
+<table>
+  {% for file in files %}
+  <tr><td class="path"><a href="/files/{{ file.public_id }}">{{ file.name }}</a>{{ gone(file) }}<div class="muted small">{{ file.path }}</div></td><td>{{ file.type or "" }}</td><td class="r">{{ file.arrived_at|when }}</td></tr>
+  {% endfor %}
+</table>
+<p><a href="/search?{{ ('project:"' ~ project.name ~ '"')|query }}">Search all its files</a></p>
+{% else %}<p>No files yet.</p>{% endif %}
+
+{% if repositories %}
+<h2>Git repositories</h2>
+<table>
+  {% for r in repositories %}<tr><td class="path">{{ r.path }}{% if r.is_submodule %} <span class="muted">(submodule)</span>{% endif %}</td><td class="path muted">{{ r.remote_url or "no address" }}</td></tr>{% endfor %}
+</table>
+{% endif %}
+
+<h2 id="edit">Folders and other names</h2>
+<p class="muted small">Files in these folders belong to the project. The other names (a short form, a web domain, a repository address) help Magnet to recognise it.</p>
+<form method="post" action="{{ here }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+<table>
+  {% for path in project.paths %}
+  <tr><td class="path">{{ path }}{% if loop.first and project.paths|length > 1 %} <span class="muted">(main)</span>{% endif %}</td>
+    <td class="r">{% if not loop.first %}<button class="plain" name="main_folder" value="{{ path }}">Make main</button>{% endif %}<button class="plain" name="remove_folder" value="{{ path }}" aria-label="Remove {{ path }}">Remove</button></td></tr>
+  {% endfor %}
+  {% for kind, value in project.aliases %}
+  <tr><td class="path">{{ value }} <span class="muted small">{{ {"name": "name", "abbreviation": "short form", "domain": "web domain", "remote_url": "repository", "token": "word"}[kind] }}</span></td>
+    <td class="r"><button class="plain" name="remove_alias" value="{{ kind }}:{{ value }}" aria-label="Remove {{ value }}">Remove</button></td></tr>
+  {% endfor %}
+</table></form>
+<form class="row" method="post" action="{{ here }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <input class="grow" name="add_folder" aria-label="Another folder" placeholder="Another folder, for example C:\work\atlas" required> <button>Add folder</button></form>
+<form class="row" method="post" action="{{ here }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <input class="grow" name="add_alias" aria-label="Another name" placeholder="Another name, short form, domain or repository address" required> <button>Add name</button></form>
+
+<h2>About the project</h2>
+<form method="post" action="{{ here }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="field"><label for="name">Name</label><input id="name" name="name" value="{{ project.name }}" required></div>
+  <div class="field"><label for="stage">Stage</label><input id="stage" name="stage" value="{{ project.stage or "" }}" maxlength="40" placeholder="Idea, Active, Paused, Shipped"></div>
+  <div class="field"><label for="type">Type</label><input id="type" name="type" value="{{ project.type or "" }}" maxlength="40" placeholder="code, design, research"></div>
+  <div class="field"><label for="description">Description</label><textarea id="description" name="description" rows="2">{{ project.description or "" }}</textarea></div>
+  <div class="field"><span></span><label><input type="checkbox" name="archived" value="1"{% if project.archived %} checked{% endif %}> Archived: no new files are linked to it</label></div>
+  <button class="main">Save</button>
+</form>
+{% endblock %}

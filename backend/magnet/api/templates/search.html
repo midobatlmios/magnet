@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_file.html" import meta, gone, opening %}
+{% block title %}{{ q or "Search" }}{% endblock %}
+{% block main %}
+<h1>Search</h1>
+<form class="search" action="/search" role="search">
+  <div class="row"><input class="grow" type="search" name="q" value="{{ q }}" placeholder="PDFs from last week project:Atlas" aria-label="Search" maxlength="500"{% if not q %} autofocus{% endif %}>
+  <button class="main">Search</button></div>
+  <div class="row">
+  {% for name, label, values in lists %}
+    <select name="{{ name }}" aria-label="{{ label }}" data-go><option value="">{{ label }}</option>{% for v, text in values %}<option value="{{ v }}">{{ text }}</option>{% endfor %}</select>
+  {% endfor %}
+    <select name="status" aria-label="State" data-go><option value="">Any state</option>{% for s in states %}<option value="{{ s }}"{% if s == status %} selected{% endif %}>{{ {"present": "still there", "missing": "not there any more", "moved": "probably moved"}[s] }}</option>{% endfor %}</select>
+    <select name="outcome" aria-label="Decision" data-go><option value="">Any decision</option>{% for o, text in outcomes.items() %}<option value="{{ o.value }}"{% if o.value == outcome %} selected{% endif %}>{{ text }}</option>{% endfor %}</select>
+  </div>
+</form>
+
+{% if chips %}
+<ul class="chips" aria-label="The search was read as">
+{% for typed, kind, value, without in chips %}
+  <li class="chip" title="You typed: {{ typed }}"><span><span class="muted">{{ kind }}:</span> {{ value }}</span> <a href="{{ without }}" aria-label="Remove {{ kind }}: {{ value }}"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M1 1l8 8M9 1l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></a></li>
+{% endfor %}
+</ul>
+{% endif %}
+
+<p class="muted" role="status">{% if not result.total %}No file fits.{% if chips %} Take away one of the parts above to see more.{% endif %}
+{%- elif chips %}{{ result.total|count }} {{ "file" if result.total == 1 else "files" }}, newest first.
+{%- else %}The newest of {{ result.total|count }} files.{% endif %}</p>
+{% if result.files %}
+<ul class="list">
+{% for file in result.files %}
+  <li class="found">
+    <div>
+      <div><a class="name" href="/files/{{ file.public_id }}">{{ file.name }}</a>{{ gone(file) }}</div>
+      <div class="muted small">{{ meta(file) }}</div>
+      <div class="small"><strong>{% if file.project %}{{ file.project }}{% elif file.reviewed %}No project{% elif file.outcome and file.outcome.value == "unsure" %}In the inbox{% else %}No project known{% endif %}</strong>
+      {%- if file.project and file.outcome and file.outcome.value == "auto" and not file.reviewed and file.score is not none %} <span class="num">{{ "%.2f"|format(file.score) }}</span>{% endif %}
+      {%- if file.explanation %} <span class="muted">{{ file.explanation }}</span>{% endif %}</div>
+      <div class="small muted path">{{ file.path }}</div>
+    </div>
+    {{ opening(file, csrf) }}
+  </li>
+{% endfor %}
+</ul>
+{% if more %}<p><a href="{{ more }}">Show more</a></p>{% endif %}
+{% endif %}
+{% endblock %}

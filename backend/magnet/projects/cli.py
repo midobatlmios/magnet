@@ -1,15 +1,13 @@
 """``magnet project ...``: the registry on the command line.
 
-add, list, edit (M2.0b), discover (M3.2), refresh (M3.3), root, ignore, merge (M3.4).
+add, list, edit (M2.0b), discover (M3.2), refresh (M3.3), root, ignore, merge (M3.4),
+history (M4.6, in ``search/history_cli.py``).
 """
 
 from __future__ import annotations
 
 import argparse
-import os
-import sys
 from collections.abc import Callable
-from pathlib import Path, PureWindowsPath
 from typing import Any, TextIO
 
 from sqlalchemy import create_engine
@@ -20,8 +18,7 @@ from magnet.core.config import Settings
 from magnet.core.errors import DatabaseError, MagnetError
 from magnet.database import migrate
 from magnet.database.models import ProjectRow
-from magnet.files.identity import get_identity
-from magnet.projects import git, roots
+from magnet.projects import folders, git, roots
 from magnet.projects.discovery import DEFAULT_DEPTH, Proposal, Repository, discover
 from magnet.projects.merge import MERGES_REVISION
 from magnet.projects.registry import (
@@ -34,6 +31,7 @@ from magnet.projects.registry import (
 )
 from magnet.projects.repositories import REPOSITORIES_REVISION, scan
 from magnet.projects.roots import ROOTS_REVISION, Root
+from magnet.search import history_cli
 
 type Ask = Callable[[str], str]
 
@@ -83,6 +81,8 @@ def add_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     merge.add_argument("into", help="name or number of the one that stays")
     merge.add_argument("--yes", action="store_true", help="do it; without this only shows it")
 
+    history_cli.add_parser(actions)
+
     actions.add_parser("refresh", help="read the Git repositories of your projects again")
 
     edit = actions.add_parser("edit", help="change a project")
@@ -121,6 +121,9 @@ def run(args: argparse.Namespace, settings: Settings, out: TextIO, ask: Ask = in
         _list(settings, out, args.all)
         return 0
 
+    if args.project_command == "history":
+        return history_cli.run(args, settings, out)
+
     if args.project_command == "discover":
         _discover(settings, out, args.folder, args.depth, ask if args.ask else None)
         return 0
@@ -145,8 +148,8 @@ def run(args: argparse.Namespace, settings: Settings, out: TextIO, ask: Ask = in
     else:
         change.archived = args.archived
         change.add_paths = [_new_folder(p, settings) for p in args.add_path]
-        change.remove_paths = [_absolute(p) for p in args.remove_path]
-        change.primary = None if args.primary is None else _absolute(args.primary)
+        change.remove_paths = [folders.absolute(p) for p in args.remove_path]
+        change.primary = None if args.primary is None else folders.absolute(args.primary)
         change.add_aliases, change.remove_aliases = args.add_alias, args.remove_alias
         if change == ProjectChange():
             raise ProjectError("nothing to change (see: magnet project edit --help)")
@@ -173,35 +176,12 @@ def _save(
 # ------------------------------------------------------------------ folders
 
 
-def _absolute(path: str) -> str:
-    return os.path.abspath(path)  # noqa: PTH100 - also normalises; must not follow links
+def _watched(settings: Settings) -> list[str]:
+    return folders.watched(settings)
 
 
 def _new_folder(text: str, settings: Settings) -> tuple[str, int | None]:
-    path = _absolute(text)
-    if not Path(path).is_dir():
-        raise ProjectError(f"no such folder: {path}")
-    inside = PureWindowsPath(path)
-    for watched in _watched(settings):
-        if PureWindowsPath(watched).is_relative_to(inside):
-            # e.g. the whole Desktop: every loose file would belong to the project
-            raise ProjectError(f"{path} contains the watched folder {watched}; use a subfolder")
-    if inside.parent == inside:
-        raise ProjectError(f"{path} is a whole drive; use a folder")
-    identity = get_identity(path)
-    return path, identity.volume_serial_for_db if identity else None
-
-
-def _watched(settings: Settings) -> list[str]:
-    if sys.platform != "win32":  # pragma: no cover
-        return []
-    from magnet.collectors.known_folders import resolve_watched_folders
-    from magnet.collectors.win32 import Win32FolderApi
-
-    folders = resolve_watched_folders(
-        Win32FolderApi(), settings.watched_known_folders, settings.extra_watched_folders
-    )
-    return [str(f.path) for f in folders]
+    return folders.new_folder(text, _watched(settings))
 
 
 # ------------------------------------------------------------------ output
@@ -252,15 +232,6 @@ def _refresh(settings: Settings, out: TextIO, only: int | None) -> None:
         )
 
 
-def _search_folder(text: str) -> str:
-    path = _absolute(text)
-    if not Path(path).is_dir():
-        raise ProjectError(f"no such folder: {path}")
-    if Path(path).parent == Path(path):
-        raise ProjectError(f"{path} is a whole drive; use a folder")
-    return path
-
-
 def _roots(settings: Settings) -> list[Root]:
     if not settings.db_path.exists():
         return []
@@ -281,7 +252,7 @@ def _discover(
     settings: Settings, out: TextIO, folder: str | None, depth: int | None, ask: Ask | None
 ) -> None:
     if folder is not None:
-        search = [Root(_search_folder(folder), depth or DEFAULT_DEPTH)]
+        search = [Root(folders.existing_folder(folder), depth or DEFAULT_DEPTH)]
     else:
         search = [Root(r.path, depth or r.scan_depth) for r in _roots(settings)]
         if not search:
@@ -357,7 +328,7 @@ def _ignore(settings: Settings, path: str, *, ignore: bool) -> None:
 
 def _run_ignore(args: argparse.Namespace, settings: Settings, out: TextIO) -> None:
     if args.folder is not None:
-        _ignore(settings, _absolute(args.folder), ignore=not args.remove)
+        _ignore(settings, folders.absolute(args.folder), ignore=not args.remove)
     elif args.remove:
         raise ProjectError("which folder?")
     paths = _ignored(settings)
@@ -370,10 +341,10 @@ def _run_root(args: argparse.Namespace, settings: Settings, out: TextIO) -> None
     from magnet.engine.commands import submit
 
     if args.root_command == "add":
-        data: dict[str, Any] = {"path": _search_folder(args.folder), "depth": args.depth}
+        data: dict[str, Any] = {"path": folders.existing_folder(args.folder), "depth": args.depth}
         op = "project_root_add"
     elif args.root_command == "remove":
-        data, op = {"path": _absolute(args.folder)}, "project_root_remove"
+        data, op = {"path": folders.absolute(args.folder)}, "project_root_remove"
     if args.root_command != "list":
         submit(settings, SystemClock(), op, data, needs_revision=MERGES_REVISION)
     found = _roots(settings)

@@ -49,8 +49,14 @@ def queue(engine: Engine) -> Iterator[WriteQueue]:
     q.stop()
 
 
-def window(s: Session, ts: int, title: str | None = TITLE, event: E = E.FOREGROUND) -> None:
-    s.add(ContextLogRow(ts=ts, event=event, window_title=title, excluded=title is None))
+def window(
+    s: Session, ts: int, title: str | None = TITLE, event: E = E.FOREGROUND, app: str | None = None
+) -> None:
+    s.add(
+        ContextLogRow(
+            ts=ts, event=event, window_title=title, process_name=app, excluded=title is None
+        )
+    )
     s.flush()
 
 
@@ -190,6 +196,26 @@ def test_a_screenshot_has_the_title_it_captured(engine: Engine) -> None:
         assert title(s, c) == (None, None)  # not the tool's window
 
 
+def test_the_app_is_the_one_of_the_same_window(engine: Engine) -> None:
+    def app(file_id: int) -> str | None:
+        return s.get_one(FileSearchRow, file_id).app
+
+    shot = OriginData(
+        OriginSource.SCREENSHOT, raw={"process_name": "Photoshop.exe", "title_redacted": True}
+    )
+    with Session(engine) as s:
+        window(s, T - 5_000, app="Code.exe")
+        assert app(record(s, "a.json")) == "code.exe"
+        assert app(record(s, "b.json", source=FileEventSource.RESCAN)) is None
+        c = record(s, "c.png", shot)  # its title has expired, its app has not
+        assert (app(c), title(s, c)) == ("photoshop.exe", (None, None))
+        s.add(ContextLogRow(ts=T - 4_000, event=E.FOREGROUND, process_name="Code.exe"))
+        d = record(s, "d.json")
+        assert (app(d), title(s, d)) == ("code.exe", (None, None))
+        window(s, T - 1_000, None)  # an excluded window
+        assert app(record(s, "e.json")) is None
+
+
 # ------------------------------------------------------------------ kept up to date
 
 
@@ -307,13 +333,37 @@ def test_upgrade_and_downgrade_touch_only_these_tables(migrated_db: Path) -> Non
         finally:
             eng.dispose()
 
+    newest = names()
+    migrate.downgrade(migrated_db, "0011")
     before = names()
     migrate.downgrade(migrated_db, "0009")
     gone = before - names()
     assert {"file_search", "file_search_fts"} <= gone
     assert all(n.startswith("file_search") for n in gone)
     migrate.upgrade(migrated_db)
-    assert names() == before
+    assert names() == newest
+
+
+def test_the_app_is_added_to_an_index_that_already_exists(
+    engine: Engine, queue: WriteQueue, migrated_db: Path
+) -> None:
+    with Session(engine) as s, s.begin():
+        window(s, T - 5_000, app="Code.exe")
+        f = record(s, "a.txt")
+    queue.stop()
+    engine.dispose()
+    migrate.downgrade(migrated_db, "0010")
+    migrate.upgrade(migrated_db)
+    with Session(engine) as s:
+        assert find(s, "atlas-web") == []
+    q = WriteQueue(engine).start()
+    try:
+        assert SearchIndexJob(q).run() == 1
+    finally:
+        q.stop()
+    with Session(engine) as s:
+        assert s.get_one(FileSearchRow, f).app == "code.exe" and find(s, "atlas-web") == [f]
+        check_index(s)
 
 
 def test_title_and_its_time_go_together(engine: Engine) -> None:

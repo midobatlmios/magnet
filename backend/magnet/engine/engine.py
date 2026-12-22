@@ -21,6 +21,9 @@ Start order (each step relies on the ones before it):
 ``stop()`` runs in reverse; every step is guarded so one failing part cannot
 leave the others running or the lock held. A clean stop is recorded last.
 
+While it runs, the settings page can change the settings (``apply``, D48), the exclusions
+and what is kept (``forget``, D49); only the file chain has to be started again for that.
+
 Windows APIs are injectable so the whole engine runs in tests with fakes.
 """
 
@@ -30,6 +33,7 @@ import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any, TypeVar
 
 from sqlalchemy import Engine as DbEngine
 from sqlalchemy.orm import Session
@@ -41,6 +45,7 @@ from magnet.collectors.idle import IdleDetector, InputApi
 from magnet.collectors.known_folders import (
     FolderApi,
     WatchedFolder,
+    is_within,
     resolve_watched_folders,
     watch_roots,
 )
@@ -54,7 +59,7 @@ from magnet.core.errors import MagnetError
 from magnet.core.logging import get_logger
 from magnet.core.observations import ContextEvent, FileObservation, WindowObservation
 from magnet.database import migrate
-from magnet.database.engine import create_db_engine
+from magnet.database.engine import create_db_engine, empty_wal
 from magnet.database.lock import WriteLock
 from magnet.database.repositories import engine_state
 from magnet.database.repositories import files as files_repo
@@ -63,7 +68,8 @@ from magnet.database.write_queue import WriteQueue
 from magnet.engine import health
 from magnet.engine.commands import CommandInbox
 from magnet.engine.decisions import LiveAttribution
-from magnet.engine.inputs import load_projects
+from magnet.engine.forget import forget
+from magnet.engine.inputs import attribution_settings, load_projects
 from magnet.engine.pipeline import FilePipeline
 from magnet.files.stability import StabilityGate
 from magnet.origin.screenshot import ForegroundHistory
@@ -74,14 +80,20 @@ from magnet.search.index import INDEX_INTERVAL_S, SearchIndexJob
 from magnet.sessions.manager import SESSIONS_INTERVAL_S, SessionJob
 
 log = get_logger(__name__)
+T = TypeVar("T")
 
 HEARTBEAT_S = 60.0
 # GATE M1 / D18: the engine measures itself during the real run (footprint.jsonl).
 FOOTPRINT_S = 600.0
 FOOTPRINT_FILE = "footprint.jsonl"
+GATE_THREAD = "magnet-gate"
 # Once a second: notices `magnet pause` promptly (a 5 s tick missed short pauses'
 # markers in M1.21 tests); it only reads one tiny file, so the cost is negligible.
 HOUSEKEEPING_S = 1.0
+
+
+def _folders(s: Settings) -> tuple[object, object]:
+    return s.watched_known_folders, s.extra_watched_folders
 
 
 class DbKnownFiles:
@@ -118,6 +130,11 @@ class EngineParts:
     retention: RetentionJob | None = None
     sessions: SessionJob | None = None
     commands: CommandInbox | None = None
+    privacy: PrivacyFilter | None = None
+    pause: PauseControl | None = None
+    attribution: LiveAttribution | None = None
+    # What runs beside the engine (the web page, the tray): name → its health now.
+    companions: dict[str, Callable[[], dict[str, Any]]] = field(default_factory=dict)
 
 
 def _default_apis() -> tuple[WindowApi | None, InputApi | None, FolderApi | None]:
@@ -156,6 +173,7 @@ class MagnetEngine:
         self._running = False
         self.started_at_ms: int | None = None
         self._clean_stop = False
+        self._changing = threading.RLock()  # one change of the running parts at a time
 
     @property
     def running(self) -> bool:
@@ -176,14 +194,17 @@ class MagnetEngine:
             with Session(p.db) as session:
                 exclusions = load_exclusion_set(session)
                 last_run = engine_state.last_run_ms(session)
-            privacy = PrivacyFilter(exclusions)
-            pause = PauseControl(s.data_dir, self.clock)
+            p.privacy = PrivacyFilter(exclusions)
+            p.pause = PauseControl(s.data_dir, self.clock)
             p.history = ForegroundHistory()
-            p.sink = ContextSink(p.queue, privacy, pause, self.clock, on_stored=p.history.add)
+            p.sink = ContextSink(p.queue, p.privacy, p.pause, self.clock, on_stored=p.history.add)
+            p.attribution = LiveAttribution(
+                s.idle_threshold_s * 1000, self.clock, attribution_settings(s)
+            )
             self._marker(ContextEvent.ENGINE_START)
             self._heartbeat()
 
-            self._start_files(privacy, pause, last_run)
+            self._start_files(last_run)
             self._start_collectors()
             p.commands = CommandInbox(s.data_dir, p.queue, self.clock)
             p.threads.append(
@@ -249,11 +270,10 @@ class MagnetEngine:
         log.info("engine started")
         return self
 
-    def _start_files(
-        self, privacy: PrivacyFilter, pause: PauseControl, last_run: int | None
-    ) -> None:
+    def _start_files(self, last_run: int | None) -> None:
+        """Everything that follows files. ``last_run`` None: a quiet first look (D17)."""
         s, p = self.settings, self.parts
-        if p.queue is None or p.db is None:
+        if p.queue is None or p.db is None or p.privacy is None:
             raise RuntimeError("writer and database must be started first")
         if self._folder_api is None:
             raise MagnetError("no way to resolve watched folders on this system")
@@ -261,13 +281,19 @@ class MagnetEngine:
             self._folder_api, s.watched_known_folders, s.extra_watched_folders
         )
         roots = [str(f.path) for f in watch_roots(p.folders)]
+        with Session(p.db) as session:
+            before = engine_state.watched(session)
+        # Watched for the first time: what lies there already is not new (D17, D48).
+        new_roots = [
+            r for r in roots if before is not None and not any(is_within(r, b) for b in before)
+        ]
         p.pipeline = FilePipeline(
             p.queue,
-            privacy,
+            p.privacy,
             p.folders,
-            pause=pause,
+            pause=p.pause,
             history=p.history,
-            attribute=LiveAttribution(s.idle_threshold_s * 1000, self.clock),
+            attribute=p.attribution,
         )
         p.tracker = DownloadTracker()
         p.gate = StabilityGate(
@@ -286,12 +312,48 @@ class MagnetEngine:
             roots, self._into_tracker, self.clock, request_rescan=p.rescanner.request
         )
         p.watcher = FileWatcher(p.processor, roots, on_events_lost=p.rescanner.on_events_lost)
-        p.threads.append(PeriodicThread(p.gate.tick, self._gate_tick_s, name="magnet-gate").start())
+        gate = PeriodicThread(p.gate.tick, self._gate_tick_s, name=GATE_THREAD).start()
+        p.threads.insert(0, gate)
         p.watcher.start()  # before the catch-up scan: nothing slips in between
         p.catch_up = catch_up(
-            roots, known, p.gate.submit, self.clock, last_run_ms=last_run, tracker=p.tracker
+            roots,
+            known,
+            p.gate.submit,
+            self.clock,
+            last_run_ms=last_run,
+            tracker=p.tracker,
+            new_roots=new_roots,
         )
+        p.queue.call(lambda session: engine_state.record_watched(session, roots))
         p.rescanner.start()
+
+    def _file_stops(self) -> list[tuple[str, Callable[[], object]]]:
+        """How to stop following files, in order. The last step hands on what waits."""
+        p = self.parts
+        steps: list[tuple[str, Callable[[], object]]] = []
+        if p.watcher is not None:
+            steps.append(("watcher", p.watcher.stop))
+        if p.rescanner is not None:
+            steps.append(("rescanner", p.rescanner.stop))
+        if p.gate is not None:
+            steps.append(("gate flush", p.gate.flush))
+        return steps
+
+    def _restart_files(
+        self, last_run: int | None, between: Callable[[], object] | None = None
+    ) -> None:
+        """Follow files anew, for other folders or after ``between``."""
+        p = self.parts
+        for thread in [t for t in p.threads if t.name == GATE_THREAD]:
+            thread.stop()
+            p.threads.remove(thread)
+        for _name, stop in self._file_stops():
+            stop()
+        try:
+            if between is not None:
+                between()
+        finally:
+            self._start_files(last_run)
 
     def _start_collectors(self) -> None:
         s, p = self.settings, self.parts
@@ -383,9 +445,74 @@ class MagnetEngine:
         if p.commands is not None:
             p.commands.process()
 
+    # ------------------------------------------------------------ for the web page
+
+    def add_companion(self, name: str, state: Callable[[], dict[str, Any]]) -> None:
+        """Something that runs beside the engine: its health is published from now on."""
+        self.parts.companions[name] = state
+        self._write_status()
+
+    def apply(self, settings: Settings) -> None:
+        """Use these settings from now on, without a restart (settings page, D48)."""
+        with self._changing:
+            p, old = self.parts, self.settings
+            if not self._running or p.attribution is None or p.retention is None:
+                raise MagnetError("Magnet is not running")
+            self.settings = settings
+            if _folders(settings) != _folders(old):
+                try:
+                    self._restart_files(self.clock.now_ms())
+                except Exception as exc:
+                    log.exception("the new folders cannot be watched")
+                    self.settings = old
+                    self._restart_files(self.clock.now_ms())
+                    raise MagnetError("these folders cannot be watched") from exc
+            p.attribution.settings = attribution_settings(settings)
+            if p.retention.days != settings.title_retention_days:
+                p.retention.days = settings.title_retention_days
+                p.retention.run()
+        self._write_status()
+
+    def exclusions_changed(self) -> None:
+        """Read them again; they count for the very next window and file."""
+        p = self.parts
+        if p.db is None or p.privacy is None:
+            raise MagnetError("Magnet is not running")
+        with Session(p.db) as session:
+            p.privacy.update(load_exclusion_set(session))
+
+    def forget(self, *, everything: bool) -> None:
+        """Delete the recorded activity, or everything (D49)."""
+        with self._changing:
+            p = self.parts
+            if not self._running or p.db is None:
+                raise MagnetError("Magnet is not running")
+            if everything:
+                # The files on the disk are then as on the first day: known, not new.
+                self._restart_files(None, lambda: forget(self.write, everything=True))
+            else:
+                forget(self.write, everything=False)
+            if p.history is not None:
+                p.history.clear()
+            if p.collector is not None:
+                p.collector.start_over()
+            if not empty_wal(p.db):
+                log.warning("a reader kept the deleted rows in the log file for now")
+        self._write_status()
+
+    def write(self, work: Callable[[Session], T]) -> T:
+        """Run ``work`` on the single writer, as one transaction, and wait for it."""
+        if self.parts.queue is None:
+            raise MagnetError("Magnet is not running")
+        return self.parts.queue.call(work)
+
     # ------------------------------------------------------------ stop
 
     def stop(self, *, clean: bool = True) -> None:
+        with self._changing:
+            self._stop(clean=clean)
+
+    def _stop(self, *, clean: bool) -> None:
         if not self._running:
             return
         p = self.parts
@@ -395,12 +522,7 @@ class MagnetEngine:
             steps.append(("hooks", p.hooks.stop))
         for t in reversed(p.threads):
             steps.append((f"thread {id(t)}", t.stop))
-        if p.watcher is not None:
-            steps.append(("watcher", p.watcher.stop))
-        if p.rescanner is not None:
-            steps.append(("rescanner", p.rescanner.stop))
-        if p.gate is not None:
-            steps.append(("gate flush", p.gate.flush))
+        steps += self._file_stops()
         if clean:
             steps.append(("engine_stop marker", lambda: self._marker(ContextEvent.ENGINE_STOP)))
             if p.queue is not None:
@@ -425,14 +547,3 @@ class MagnetEngine:
         p.threads.clear()
         self._running = False
         log.info("engine stopped")
-
-    def run_until(self, stop_event: threading.Event) -> None:
-        """Start, block until ``stop_event`` is set (or Ctrl+C), then stop cleanly."""
-        self.start()
-        try:
-            while not stop_event.wait(1.0):
-                pass
-        except KeyboardInterrupt:
-            log.info("interrupted")
-        finally:
-            self.stop()

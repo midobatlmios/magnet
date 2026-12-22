@@ -1,24 +1,26 @@
 """Collector health snapshot, written by the engine to ``<data_dir>/status.json``.
 
-``magnet status`` runs in another process and the localhost API (D8) does not
-exist yet, so the engine publishes its in-memory counters to a small file every
+``magnet status`` runs in another process and must also work when the web page does not
+(D45), so the engine publishes its in-memory counters to a small file every
 ``STATUS_INTERVAL_S`` seconds, at start, and once more at stop (``stopped: true``).
 The file is replaced atomically, so a reader never sees half of it.
 
 Contents are counters, thread liveness and last errors — no window titles, no
-file paths of observed files (only the watched folder roots). When the API lands,
-the same snapshot becomes its status endpoint and the file can go.
+file paths of observed files (only the watched folder roots). The first web page
+shows the same file.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import threading
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from magnet.core.logging import get_logger
+from magnet.core.files import when_free
+from magnet.core.logging import get_logger, hide_paths
 
 if TYPE_CHECKING:
     from magnet.engine.engine import EngineParts
@@ -28,6 +30,7 @@ log = get_logger(__name__)
 STATUS_FILE_NAME = "status.json"
 STATUS_INTERVAL_S = 10.0
 SNAPSHOT_VERSION = 1
+_writing = threading.Lock()
 
 
 def _stats(obj: object) -> dict[str, Any]:
@@ -86,6 +89,24 @@ def snapshot(
             "decision_titles": r.decision_titles if r else None,
             "search_titles": r.search_titles if r else None,
         }
+    for name, state in list(p.companions.items()):
+        try:
+            components[name] = state()
+        except Exception as exc:  # it must not cost us the health of everything else
+            components[name] = {"alive": False, "last_error": type(exc).__name__}
+    threads = [
+        {
+            "name": t.name,
+            "alive": t.is_alive,
+            "runs": t.runs,
+            "errors": t.errors,
+            "last_error": t.last_error,
+        }
+        for t in p.threads
+    ]
+    for part in (*components.values(), *threads):
+        if part.get("last_error"):
+            part["last_error"] = hide_paths(str(part["last_error"]))  # Windows names the file
     return {
         "version": SNAPSHOT_VERSION,
         "pid": os.getpid(),
@@ -94,16 +115,7 @@ def snapshot(
         "stopped": stopped,
         "status_interval_s": STATUS_INTERVAL_S,
         "components": components,
-        "threads": [
-            {
-                "name": t.name,
-                "alive": t.is_alive,
-                "runs": t.runs,
-                "errors": t.errors,
-                "last_error": t.last_error,
-            }
-            for t in p.threads
-        ],
+        "threads": threads,
         "folders": [{"name": f.name, "path": str(f.path), "exists": f.exists} for f in p.folders],
         "catch_up": _stats(p.catch_up) if p.catch_up is not None else None,
     }
@@ -117,8 +129,9 @@ def write_status(data_dir: Path, data: dict[str, Any]) -> None:
     """Atomic replace: write a temp file next to it, then ``os.replace``."""
     path = status_path(data_dir)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(path)
+    with _writing:  # the status thread and the one that starts or stops the engine
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        when_free(lambda: tmp.replace(path))
 
 
 def read_status(data_dir: Path) -> dict[str, Any] | None:

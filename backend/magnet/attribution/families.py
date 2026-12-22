@@ -74,7 +74,7 @@ _LIFTS = {
 # Window changes during these are not recorded, so the window before is not known after.
 _FORGET = frozenset({ContextEvent.SUSPEND, ContextEvent.PAUSED, ContextEvent.ENGINE_STOP})
 # Hosts that serve a repository's files under the same owner/repo path.
-_SAME_SITE = {"github.com": ("githubusercontent.com",)}
+SAME_SITE = {"github.com": ("githubusercontent.com",)}
 _URL_FIELDS = (
     ("host_url", "download address"),
     ("referrer_url", "referring page"),
@@ -159,7 +159,7 @@ def _same_host(host: str, site: str) -> bool:
 def _on_repository(url: _Address, repo: _Address) -> bool:
     if len(repo.parts) < 2:
         return False
-    sites = (repo.host, *_SAME_SITE.get(repo.host, ()))
+    sites = (repo.host, *SAME_SITE.get(repo.host, ()))
     if not any(_same_host(url.host, s) for s in sites):
         return False
     owner, name = repo.parts[0], repo.parts[1].removesuffix(".git")

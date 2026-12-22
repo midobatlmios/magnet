@@ -8,6 +8,8 @@ Rules (spec §10, §17):
   ``extra`` fields — either wrapped in ``Sensitive(...)`` or under a key listed in
   ``SENSITIVE_KEYS`` — never inside the message text. They are written only for
   DEBUG records and only when ``debug_sensitive_logging`` is on.
+- An error is logged with its type and the place in the code, not with its message:
+  Windows names the file in it, and other messages quote what they could not read.
 """
 
 from __future__ import annotations
@@ -15,7 +17,10 @@ from __future__ import annotations
 import json
 import logging
 import logging.handlers
+import re
+import sqlite3
 import sys
+import traceback
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -78,6 +83,36 @@ def correlation(cid: str | None = None) -> Iterator[str]:
         _correlation_id.reset(token)
 
 
+_PATH = re.compile(r"(?:\b[A-Za-z]:|\\)[\\/].*")
+
+# Python makes the text of these from names in the code, never from the user's data.
+_OWN_WORDS = (AttributeError, ImportError, NameError, NotImplementedError, TypeError)
+
+
+def hide_paths(text: str) -> str:
+    """``text`` without what follows from a file path on, line by line."""
+    return _PATH.sub(REDACTED, text)
+
+
+def _said(exc: BaseException) -> str:
+    """The part of an error's message that cannot hold a path or a title."""
+    if isinstance(exc, OSError):
+        return exc.strerror or ""
+    if isinstance(exc, sqlite3.Error):
+        return str(getattr(exc, "sqlite_errorname", ""))
+    return hide_paths(str(exc)) if isinstance(exc, _OWN_WORDS) else ""
+
+
+def _trace(exc: BaseException | None) -> str:
+    parts: list[str] = []
+    while exc is not None and len(parts) < 10:
+        said = _said(exc)
+        name = type(exc).__name__ + (f": {said}" if said else "")
+        parts.append("".join(traceback.format_tb(exc.__traceback__)) + name)
+        exc = exc.__cause__ or (None if exc.__suppress_context__ else exc.__context__)
+    return "\nbecause of:\n".join(parts)
+
+
 class JsonFormatter(logging.Formatter):
     """Formats records as single-line JSON; redacts sensitive extra fields."""
 
@@ -104,7 +139,7 @@ class JsonFormatter(logging.Formatter):
                 continue
             entry[key] = _render(key, value, show)
         if record.exc_info:
-            entry["exc"] = self.formatException(record.exc_info)
+            entry["exc"] = _trace(record.exc_info[1])
         return json.dumps(entry, default=str, ensure_ascii=False)
 
 
@@ -113,6 +148,8 @@ def _render(key: str, value: object, show_sensitive: bool) -> object:
         return value.value if show_sensitive else REDACTED
     if key in SENSITIVE_KEYS and not show_sensitive:
         return REDACTED
+    if isinstance(value, str) and not show_sensitive:
+        return hide_paths(value)
     return value
 
 

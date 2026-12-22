@@ -33,12 +33,29 @@ def sqlite_url(db_path: Path) -> str:
     return f"sqlite+pysqlite:///{db_path.as_posix()}"
 
 
+def read_only_url(db_path: Path) -> str:
+    """For ``sqlalchemy.create_engine``: reading beside the running engine."""
+    return f"sqlite+pysqlite:///file:{db_path.as_posix()}?mode=ro&uri=true"
+
+
 def create_db_engine(db_path: Path, *, echo: bool = False) -> Engine:
     """Create an engine for ``db_path``, creating its folder if needed."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(sqlite_url(db_path), echo=echo)
+    # An error names the statement, not its values: they are file names and titles.
+    engine = create_engine(sqlite_url(db_path), echo=echo, hide_parameters=True)
     _install_listeners(engine)
     return engine
+
+
+def empty_wal(db: Engine) -> bool:
+    """Fold the write-ahead log into the main file and empty it, so that what was deleted
+    is not left in it. Best effort: a busy reader can make it partial (False)."""
+    raw = db.raw_connection()  # no transaction around it: a checkpoint cannot run in one
+    try:
+        busy = raw.cursor().execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+    finally:
+        raw.close()
+    return not busy
 
 
 def _install_listeners(engine: Engine) -> None:

@@ -7,12 +7,16 @@ leaves a usable time: at most one heartbeat interval old.
 
 from __future__ import annotations
 
+import json
+from collections.abc import Sequence
+
 from sqlalchemy.orm import Session
 
 from magnet.database.models import EngineStateRow
 
 LAST_HEARTBEAT = "last_heartbeat_ms"
 LAST_CLEAN_STOP = "last_clean_stop_ms"
+WATCHED = "watched_folders"
 
 
 def get(session: Session, key: str) -> str | None:
@@ -42,6 +46,19 @@ def record_heartbeat(session: Session, now_ms: int) -> None:
 
 def record_clean_stop(session: Session, now_ms: int) -> None:
     put(session, LAST_CLEAN_STOP, str(now_ms))
+
+
+def record_watched(session: Session, folders: Sequence[str]) -> None:
+    put(session, WATCHED, json.dumps(list(folders), ensure_ascii=False))
+
+
+def watched(session: Session) -> list[str] | None:
+    """The folders watched last time; None if that was never noted (before M5.7)."""
+    raw = get(session, WATCHED)
+    try:
+        return None if raw is None else [str(f) for f in json.loads(raw)]
+    except (ValueError, TypeError):
+        return None
 
 
 def last_run_ms(session: Session) -> int | None:

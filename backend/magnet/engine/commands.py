@@ -1,10 +1,10 @@
 """Write commands from the CLI while the engine runs (architecture D6, D20).
 
-Only the engine writes the database. Until the localhost API exists (D8, M5) the CLI
-hands its request over as a file: ``<data_dir>/commands/<id>.json``. The engine looks
-once a second, claims a request by renaming it, runs it on the writer queue and puts
-the answer in ``<id>.answer``. With the engine stopped, the CLI takes ``magnet.lock``
-and runs the same code itself.
+Only the engine writes the database. The CLI hands its request over as a file,
+``<data_dir>/commands/<id>.json``: that also works when the web page does not run, and
+needs no login (D45). The engine looks once a second, claims a request by renaming it,
+runs it on the writer queue and puts the answer in ``<id>.answer``. With the engine
+stopped, the CLI takes ``magnet.lock`` and runs the same code itself.
 
 A claimed request is always answered. One the engine has not claimed can be taken
 back by the CLI, so "not done" in an error message is true.
@@ -23,6 +23,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from magnet.attribution import AttributionSettings
 from magnet.core.clock import Clock
 from magnet.core.config import Settings
 from magnet.core.errors import DatabaseError, MagnetError
@@ -47,7 +48,7 @@ def _change(data: dict[str, Any]) -> registry.ProjectChange:
     return change
 
 
-def _execute(session: Session, request: dict[str, Any], now_ms: int) -> int:
+def execute(session: Session, request: dict[str, Any], now_ms: int) -> int:
     if request["op"] == "project_repositories":
         found = {
             project: [repositories.FoundRepository(**r) for r in rows]
@@ -66,6 +67,7 @@ def _execute(session: Session, request: dict[str, Any], now_ms: int) -> int:
             idle_threshold_ms=data["idle_threshold_ms"],
             now_ms=now_ms,
             everything=data["everything"],
+            settings=AttributionSettings(**data.get("settings", {})),
         ).changed
     if request["op"] == "project_merge":
         return merge.merge(session, data["source"], data["into"], now_ms)
@@ -114,7 +116,7 @@ class CommandInbox:
         try:
             request = json.loads(claimed.read_text(encoding="utf-8"))
             now = self._clock.now_ms()
-            answer: dict[str, Any] = {"id": self._queue.call(lambda s: _execute(s, request, now))}
+            answer: dict[str, Any] = {"id": self._queue.call(lambda s: execute(s, request, now))}
         except MagnetError as exc:
             answer = {"error": str(exc)}
         except Exception as exc:
@@ -156,7 +158,7 @@ def submit(
             db = create_db_engine(settings.db_path)
             try:
                 with Session(db) as session, session.begin():
-                    return _execute(session, request, clock.now_ms())
+                    return execute(session, request, clock.now_ms())
             finally:
                 db.dispose()
     except LockHeldError:

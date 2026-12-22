@@ -94,16 +94,53 @@ def test_sensitive_shown_only_at_debug_with_flag(capture: tuple[io.StringIO, Any
     assert entry["y"] == "D:/x"
 
 
-def test_exception_logged(capture: tuple[io.StringIO, Any]) -> None:
+PRIVATE = r"C:\Users\sam\Downloads\it's a secret.pdf"
+
+
+def test_exception_logged_without_what_it_quotes(
+    capture: tuple[io.StringIO, Any], tmp_path: Path
+) -> None:
     stream, make = capture
-    log = make()
+    log = make(debug_sensitive_logging=True)
     try:
-        raise RuntimeError("boom")
+        try:
+            (tmp_path / "secret.pdf").read_bytes()
+        except OSError as exc:
+            raise RuntimeError("cannot read secret.pdf") from exc
     except RuntimeError:
         log.exception("collector failed")
     [entry] = lines(stream)
     assert entry["level"] == "ERROR"
-    assert "RuntimeError: boom" in entry["exc"]
+    assert "secret" not in entry["exc"].replace('secret.pdf")', "")  # only this line of code
+    said = [line for line in entry["exc"].splitlines() if not line.startswith(" ")]
+    assert said == ["RuntimeError", "because of:", "FileNotFoundError: No such file or directory"]
+    assert "test_logging.py" in entry["exc"]  # and where it happened
+
+
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        (PermissionError(13, "Permission denied", PRIVATE), "PermissionError: Permission denied"),
+        (KeyError(PRIVATE), "KeyError"),
+        (ValueError(f"bad title: {PRIVATE}"), "ValueError"),
+        (TypeError("can't add int"), "TypeError: can't add int"),
+        (ImportError(f"DLL load failed: {PRIVATE}"), f"ImportError: DLL load failed: {REDACTED}"),
+    ],
+)
+def test_an_error_says_only_what_is_safe(
+    capture: tuple[io.StringIO, Any], error: Exception, said: str
+) -> None:
+    stream, make = capture
+    make().error("failed", exc_info=error)
+    assert lines(stream)[0]["exc"] == said
+
+
+def test_a_path_inside_other_text_is_hidden(capture: tuple[io.StringIO, Any]) -> None:
+    stream, make = capture
+    network = r"\\server\share\secret.pdf"
+    make().warning("failed", extra={"error": f"OSError: {PRIVATE!r}", "why": network, "n": "3:4"})
+    [entry] = lines(stream)
+    assert (entry["error"], entry["why"], entry["n"]) == (f'OSError: "{REDACTED}', REDACTED, "3:4")
 
 
 def test_log_file_written_and_setup_idempotent(

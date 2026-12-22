@@ -3,10 +3,141 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0, M1 and M2 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open
-**Next up:** M4.4 (query execution and filters); M4.1 to M4.3 done. M3 started (user OK, 2026-12-08): M3.1 to M3.14 done (registry, sessions, window matching, evidence, scoring, decision rule, explanations, attribution tables, learning, re-attribution, live decisions, first tuning), GATE M3 next (needs labelled files that belong to a project); the user labels files meanwhile
+**Current position:** M0, M1, M2 and M4 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done; GATE M5 waits for the user
+**Next up:** GATE M5 (user), then M6.1 (path reconciliation). GATE M3 still needs files with a known project: answers in the inbox now count for it
 
 ---
+
+### 2026-12-22 — M5.8 Tray, and the evidence for GATE M5
+- Built: an icon next to the clock. Its menu says what Magnet is doing and has Open Magnet (also a left click), Pause for 1 hour, Pause until I resume, Project focus and Exit. Blue means recording, a green dot focus, grey paused, an orange "!" that something does not work. Rules in D50.
+- **Project focus** (family F) now has its switch: the project picked in the menu counts for new files for 2 hours, or until you leave the PC, lock it, or pause or stop Magnet. Focus alone never decides; the inbox proposes that project first.
+- **Magnet now stops cleanly when you sign out or shut down.** Until now Windows just ended it, because it had no window. Tried on a trial Magnet with the messages Windows sends then: stopped after 1.0 s, with its clean-stop mark. (The tray library alone would have told Windows that the PC may not shut down.)
+- `magnet run` is now `magnet/app.py`: the engine first, then the page and the tray beside it.
+- **Cost** (D18: under 2 % of one core and 150 MB). While nobody uses them, the tray costs 0.16 % and the page less than can be measured (first 0.47 %: its server woke up ten times a second, now it sleeps). The live engine, still without them, used 0.79 % over 7.5 hours. A trial in the background with everything on: 101 MB.
+- **GATE M5, inbox by keyboard:** in the browser, with the final code and invented files: 10 files cleared with 12 key presses (1, J, N, K, X, Enter, Space, A) and no mouse.
+- **GATE M5, security:** a wrong Host, a foreign Origin, a missing session and a missing CSRF token are all refused (`test_web_security.py`, 29 tests). With the real server running, a link works only once, the PC's other addresses do not answer, Windows' own list of open ports shows only 127.0.0.1, and nothing connects to anywhere else (`test_web_server.py`).
+- **GATE M5, accuracy:** the page and `scripts/evaluate.py --live` show the result of the same function, and a test compares what both print.
+- Files changed: backend/magnet/{app,cli}.py, backend/magnet/desktop/{icon,tray}.py, backend/magnet/api/server.py, backend/magnet/engine/{focus,inputs,forget,status_report,session_log}.py, backend/magnet/database/models.py, migration 0013, backend/pyproject.toml (pystray, pillow), tests, docs/*
+- Tests: **1,453 passed** (210 new since GATE M4; for this task: focus 23, tray 18, real icon on Windows 2, running engine 4), ruff, mypy and import contracts clean, coverage 95 %, core modules 97 %.
+- Gate status: GATE M5 open, all three conditions met; the user signs it off.
+- **Running on the real data since 2026-12-22 18:09** (user OK; database copied first): 0009 → 0013, page and tray up after 9 s, search index filled after 16 s, no error in the log, 10,792 files before and after. The sessions were rebuilt with the overnight fix: 299 are unchanged, and a false one of 9.5 hours is gone.
+- Known limits: Windows 11 hides new icons behind the "^" next to the clock, and calls this one "Python" in its settings until M6.8. No test opens the real menu: right-click the icon once. The menu stays light in dark mode. Locking the PC ends the focus too (the spec only names idle time).
+- Next: GATE M5 (user), then M6.1 — path reconciliation.
+
+### 2026-12-22 — M5.7 Settings page
+- Built: watched folders, folders to look for projects in, what is never recorded, how long window titles are kept, what Magnet learned, the limits for an automatic decision, and deleting the history. Every change works at once. Rules in D48 and D49.
+- Mail and chat apps that were seen on this PC are proposed for exclusion with one click, but not excluded without asking.
+- **A folder watched for the first time starts with a quiet baseline.** Otherwise adding a folder would put all its old files in the inbox. It also works for folders added by hand.
+- **Deleting the history** has two sizes: only the activity (windows, sessions, titles), or everything Magnet recorded. Projects and settings stay, and your own files are never touched.
+- Something learned can be deleted for good: older answers do not teach it again, later ones can.
+- Files changed: backend/magnet/api/routes/settings.py, backend/magnet/core/{settings_file,config}.py, backend/magnet/engine/{engine,forget,learned,gate}.py, backend/magnet/privacy/{rules,retention}.py, backend/magnet/collectors/{startup,window_collector}.py, backend/magnet/origin/screenshot.py, backend/magnet/attribution/learning.py, backend/magnet/database/engine.py, backend/magnet/database/repositories/engine_state.py, migration 0012, tests
+- Tests: page 22, settings file 13, deleting 5, with the running engine 5.
+- Known limits: excluding an app does not remove what was recorded of it before; only deleting the activity does (idea for later: remove one app's past). A comment on the same line as a changed setting is lost. Whole drives can only be added by hand. Frozen test copies (`magnet eval snapshot`) are not deleted; the page says how many there are. Backups (M6.5) must not bring deleted history back. No switch for the browser history: M1.20 was dropped, M1.20b is the user's decision.
+
+### 2026-12-22 — M5.6 Accuracy page
+- Built: how often Magnet is right when it places a file by itself, with its 95 % range and the target, the same for files inside project folders (D1a), by kind, and the list of wrong decisions. `scripts/evaluate.py --live` prints the same numbers. Rules in D47.
+- **"Check 10 at random"** gives the fairest numbers: Magnet picks the files, not the user.
+- **Answers in the inbox now count as labels**, so clearing it also helps GATE M3, which waits for labelled files that belong to a project.
+- Files changed: backend/magnet/evaluation/{live,evaluate,labels,label_cli,metrics}.py, backend/magnet/api/routes/accuracy.py, backend/scripts/{evaluate,replay}.py, tests
+- Tests: 13.
+- Known limits: the real database has no answers yet, so the page will first say "no data yet".
+
+### 2026-12-22 — M5.5 Projects pages
+- Built: the list, and a page for each project: what happened in the last 7, 30, 90 or 365 days (D44) with links to the files, its newest files, Git repositories, folders and other names. Projects can be added, edited and archived there.
+- The checks for a project folder moved to `projects/folders.py`, so page and command line use the same ones.
+- **Found on a copy of the real database** (deleted again): a line of the history with more than 30 files stopped the page with an error. Fixed, with a test.
+- Files changed: backend/magnet/api/routes/projects.py, backend/magnet/projects/{folders,cli}.py, backend/magnet/search/history.py, tests
+- Known limits: merging projects stays a command (`magnet project merge`), as it cannot be undone. The page of the largest real project takes up to 0.7 s.
+
+### 2026-12-22 — M5.4 Search page
+- Built: the search of M4 in the browser. Each part that was read as a filter is shown and can be taken away with a click. Lists for project, type and date add words to the text; two more choose by state (still there, missing) and by decision. Files can be opened from the results.
+- The search is only the text in the box, so a search has an address that can be kept or gone back to.
+- `magnet search` and the page now take their words for the filters from the same place (`search/meaning.py`).
+- Files changed: backend/magnet/api/routes/search.py, backend/magnet/search/{meaning,cli,parser}.py, tests
+
+### 2026-12-22 — M5.3 Dashboard
+- Built: the first page, "Overview": is Magnet recording and since when, what does not work, Pause and Resume, how many files wait, the projects by their last activity, and the last file events (many saves of one file are one line).
+- Files changed: backend/magnet/engine/overview.py, backend/magnet/api/routes/home.py, tests
+- Tests: 17 for the pages of M5.3 to M5.5 together.
+
+### 2026-12-22 — M5.2 Inbox page
+- Built: every file Magnet was not sure about, with its best guesses, the reasons, the window in front and the website. Keys: J and K move, 1 to 9 pick a project, N no project, X leave out, O open, Enter why, Space and A select, Z change the last answer. Everything also works with the mouse, and without JavaScript. Rules in D46.
+- **"Leave out" is new:** the file counts for nothing. Without it, "no project" would be pressed for files not worth an answer, and Magnet would learn from that. A whole folder can be left out at once.
+- **A program is never started from the page.** One wrong key would run a downloaded installer, so its folder is shown instead.
+- On a copy of the real database 171 files wait, and 43 more that are no longer on the disk (on a page of their own).
+- Files changed: backend/magnet/engine/inbox.py, backend/magnet/api/routes/{inbox,files}.py, backend/magnet/desktop/shell.py, backend/magnet/engine/decisions.py, tests
+- Tests: inbox 21, opening files 17.
+
+### 2026-12-22 — M5.1 FastAPI app and local web security
+- Built: the web page, inside the engine and only for this PC, and `magnet open`, which opens it. One guard checks every request before any page code runs. Rules in D45.
+- **Why so strict for a page on your own PC:** every website you visit can make the browser send requests to "localhost". So a request needs the right address, a session, and for every change also a secret token that only Magnet's own page knows.
+- If the page cannot start, recording goes on and `magnet status` says so.
+- **HTMX is not used** (the spec names it): it needs inline styles, which the security rules forbid. The forms work without any script.
+- **Found:** an error in the log could have named a file, because Windows writes its name into the message. The log now holds the kind of error and its place in the code. The real log (2,370 lines) had no such line.
+- **Found:** Windows refuses to replace a small file while someone reads it, and the page reads `status.json` often. The writers now wait for that instant (`core/files.py`).
+- On a copy of the real database (deleted again) every link of the site was followed: 939 pages, no error, most in about 20 ms.
+- Files changed: backend/magnet/api/{app,security,server,services,web}.py, backend/magnet/api/{static,templates}/*, backend/magnet/core/{files,logging,config}.py, backend/magnet/engine/{engine,health,status_report,commands}.py, backend/magnet/database/engine.py, backend/magnet/privacy/pause.py, backend/magnet/cli.py, backend/pyproject.toml (fastapi, uvicorn, jinja2; httpx2 for tests), tests
+- Tests: guard 29, files in use 4, log 3, with the running engine 5.
+- Known limits: open Magnet through the tray or `magnet open`. A typed address works only while a session (7 days) is valid.
+
+### 2026-12-22 — GATE M4 signed off by the user
+- **Missing files:** all 99 missing files of the real database (a copy) are found by name, with the path of their last event. The real engine is tested with a file deleted while it runs and one while it does not.
+- **Filters shown:** every combination of the six kinds of filter and a plain word is printed as it was read.
+- **Speed:** 23 searches on 100,000 invented files, medians 5 to 135 ms (target 200 ms), slowest single run 147 ms.
+- Known at sign-off: the live database is still at 0009, so `magnet search` and `magnet project history` work on it only after the engine's next start; until now they were tried on copies.
+- Files changed: docs/roadmap.md, docs/progress.md
+- Next: M5.1. GATE M3 stays open until labelled files that belong to a project exist.
+
+### 2026-12-22 — M4.7 Performance test, and the evidence for GATE M4
+- Built: `scripts/search_speed.py`. It makes a database with 100,000 invented files in a temp folder (162 MB; decisions, reviews, events, windows, 21 projects), fills the index with Magnet's own code, times 23 searches the way `magnet search` runs them, and deletes it. About a minute. It exits with 1 if a median is over 200 ms.
+- **Result: all under 200 ms.** Medians 5 to 135 ms (highest: two projects at once), slowest single run 147 ms, the first run on a new connection included. Python loading (about 1.2 s for a command) is not part of it; the web page will not have it.
+- Every test run does the same with 20,000 files and the same 200 ms, in about 11 s. The slow first version of `project:` (2.2 s on 100,000 files) would fail it.
+- **GATE M4, missing files:** a new test with the real engine deletes one file while Magnet runs and one while it does not; `magnet search` finds both, each with its last known path. On a copy of the real database (deleted again) all 99 missing files are found by name, with the path of their last event, and none of them is on the disk any more.
+- **GATE M4, filters shown:** a new test runs each kind of filter alone, in pairs and all together, in both orders, and checks what is printed. It fails if a new kind of filter is added without being shown. All 127 combinations were run once.
+- Files changed: backend/scripts/search_speed.py, backend/tests/integration/{test_search_speed,test_engine}.py, backend/tests/unit/test_search_cli.py, docs/*. No change to Magnet itself.
+- Tests: 1,243 passed (3 new), ruff, mypy and import contracts clean, coverage 97 %.
+- Gate status: GATE M4 open, all three conditions met; the user signs it off.
+- Known limits: timed on this PC only. The project history has no target: with 100,000 files it takes 0.17 s for 7 days and 0.44 s for a year; look at it again when the project page is built (M5.5).
+- Next: GATE M4 (user), then M5.1 — FastAPI app and local web security.
+
+### 2026-12-22 — M4.6 Project history
+- Built: `magnet project history NAME`, normally the last 7 days (`--days N`). The newest day first, each day in the order it happened: sessions with their apps, downloads with their website, screenshots, new files, and the changes in the project folders. Rules in D44.
+- **No `project_events` table** (a change from spec §9): the history is made from what is stored anyway. Sessions are rebuilt, decisions corrected and projects merged, and a stored copy would keep the old story.
+- Small changes are collapsed: "Modified 22 files: dates.py, parser.py, test_search_parser.py and 19 more (44 saves)".
+- **Found by the tests:** a session without any recorded window stopped the command with an error. Fixed.
+- **Found on a copy of the real database:** most names shown were cache files of the test tools. Changes in such folders are now left out, by name, so that `.github` and `.claude` still count.
+- Timed on that copy (deleted again): the whole history of a project takes 0.14 to 0.42 s, Python loading not included.
+- Opening the database only to read moved into `search/cli.reader`, which both commands use.
+- Files changed: backend/magnet/search/{history,history_cli,query,parser,cli}.py, backend/magnet/projects/cli.py, backend/tests/unit/test_history.py, docs/*
+- Tests: 1,240 passed (20 new), ruff, mypy and import contracts clean, coverage 97 % (`search/history.py` 100 %).
+- Gate status: GATE M4 open.
+- Known limits: **works on the real database only after the engine's next start** (0009 → 0011). The apps of a session are only known for 30 days. The command does not print the ids each entry holds; the web page will link them (M5.5). The watcher still records the cache folders; only the history leaves them out.
+- Next: M4.7 — performance test.
+
+### 2026-12-22 — M4.5 `magnet search`
+- Built: `magnet search PDFs from last week project:STM`. First how each part was read, then the newest files: type, arrival, path (or where it was last seen), project and score, window, website and why. Options: `--status`, `--outcome`, `--limit` (normally 10). Without words: the newest files. Rules in D43.
+- A project name with spaces needs no quotes after `project:`; the parser now gets the names in the registry. Needed because PowerShell removes quotes.
+- With a database older than the code it asks to restart the engine, and does not touch it.
+- `clean` (safe text for the terminal) moved from `evaluation/label_cli.py` to `core/terminal.py`, and the read-only address of the database to `database/engine.py`, so the search can use them.
+- Tried from PowerShell on a copy of the real database (deleted again): ten searches, all read as meant. About 1.5 s each, of which 0.05 s is the search and 1.2 s Python loading, as for the other commands.
+- Files changed: backend/magnet/search/{cli,parser,query}.py, backend/magnet/{cli,core/terminal,database/engine,engine/gate,evaluation/label_cli}.py, backend/scripts/replay.py, backend/tests/unit/{test_search_cli,test_search_parser,test_labels}.py, docs/*
+- Tests: 1,220 passed (22 new), ruff, mypy and import contracts clean, coverage 97 % (`search/cli.py` 99 %).
+- Gate status: GATE M4 open.
+- Known limits: **works on the real database only after the engine's next start** (0009 → 0011). Files cannot be opened from the command; that comes with the web page (M5.4).
+- Next: M4.6 — project history.
+
+### 2026-12-22 — M4.4 Query execution and filters
+- Built: `search/query.py`. `search(session, text, today)` reads a query and runs it: the newest files that fit, how many fit in all, and which projects the names stand for. Each file comes with everything spec §7 asks for: type, project, outcome, path, status, arrival, app and title, domains, score and a one-line explanation. Filters for status and outcome can be passed too. Rules in D42.
+- The app in front at arrival is now in the search index (migration 0011, which empties the index; the job fills it again at the next start).
+- Lone signs (`invoice - final`) are no longer searched.
+- **Found by timing it:** the first version took 2.2 s for `project:` on 100,000 files, because it compared every file with every project folder. Now 68 ms.
+- **Found on a copy of the real database:** `from github.com` found nothing, because GitHub sends its files from `githubusercontent.com`. It now uses the table attribution already had.
+- Timed: copy of the real database (10,609 files, deleted again): 2 to 16 ms per search. 100,000 invented files with 60,000 decisions: 10 to 75 ms, 123 ms for two projects.
+- Files changed: backend/magnet/search/{query,index,parser}.py, backend/magnet/database/models.py, backend/magnet/database/migrations/versions/0011_file_search_app.py, backend/magnet/attribution/families.py (a name only), backend/tests/unit/{test_search_query,test_search_index,test_search_parser}.py, docs/*
+- Tests: 1,198 passed (32 new), ruff, mypy and import contracts clean, coverage 97 % (`search/query.py` 99 %). One test checks that the project filter and the project shown agree, for nested folders, decisions and reviews.
+- Gate status: GATE M4 open.
+- Known limits: no command yet (M4.5). It needs the database at 0011, so M4.5 must say "restart the engine" when it is older. The app is only known for files that arrived while Magnet was watching (779 of 10,609). Folder names are not searched.
+- Next: M4.5 — `magnet search`, showing how the query was read.
 
 ### 2026-12-22 — M4.3 Query parser: types, sources, context
 - Built: `search/parser.py`. `parse(text, today)` reads a whole query, dates included: `PDFs from last week project:STM` becomes type pdf, 14 to 20 December, project STM. What is left is given as words to search; a quoted part is one entry. Rules in D41.

@@ -43,6 +43,7 @@ from magnet.evaluation.metrics import (
     Metrics,
     Ratio,
     compute,
+    shown,
 )
 from magnet.evaluation.replay import ReplayError, Result, cases, replay
 from magnet.projects.merge import merged
@@ -118,12 +119,29 @@ def evaluate(
         )
     )
     inside = set(session.scalars(select(FileRow.public_id).where(FileRow.in_project_path)))
-    judged = [_judge(r, labels, ids, groups, inside) for r in results]
+    judged = [
+        judge(
+            r.case.file,
+            r.decision,
+            labels.get(r.case.file),
+            ids,
+            group=groups.get(r.case.file, r.case.file),
+            file_type=r.case.inputs.file.file_type,
+            origins=tuple(o.source.value for o in r.case.inputs.file.origins),
+            in_project_path=r.case.file in inside,
+        )
+        for r in results
+    ]
+    arrivals = [
+        r.case.inputs.file.arrived_at
+        for r, j in zip(results, judged, strict=True)
+        if not j.in_project_path
+    ]
     return Run(
         engine_version=engine.version,
         settings=settings,
         context_delay_ms=context_delay_ms,
-        metrics=compute(judged, _active_days(session, results)),
+        metrics=compute(judged, active_days(session, arrivals)),
         results=results,
         judged=judged,
         redacted_files=sum(r.case.redacted_titles > 0 for r in results),
@@ -141,35 +159,34 @@ def labels_for(session: Session, labels: Mapping[str, Label], created_at: int) -
     return {f: x for f, x in labels.items() if f in present or x.labelled_at < created_at}
 
 
-def _judge(
-    r: Result,
-    labels: Mapping[str, Label],
+def judge(
+    file: str,
+    decision: Decision,
+    label: Label | None,
     project_ids: Mapping[str, int],
-    groups: Mapping[str, str],
-    inside: set[str],
+    *,
+    group: str,
+    file_type: str | None,
+    origins: tuple[str, ...],
+    in_project_path: bool,
 ) -> Judged:
-    f = r.case.file
-    label = labels.get(f)
-    # The label knows best: files shown together may have been answered one by one.
-    own_group = groups.get(f, f) if label is None else label.group or f
-    file = r.case.inputs.file
     return Judged(
-        file=f,
-        decision=r.decision,
-        group=own_group,
+        file=file,
+        decision=decision,
+        # The label knows best: files shown together may have been answered one by one.
+        group=group if label is None else label.group or file,
         labelled=label is not None,
         project_id=None if label is None or label.project is None else project_ids[label.project],
-        file_type=file.file_type,
-        origins=tuple(o.source.value for o in file.origins),
-        in_project_path=f in inside,
+        file_type=file_type,
+        origins=origins,
+        in_project_path=in_project_path,
     )
 
 
-def _active_days(session: Session, results: Sequence[Result]) -> int:
+def active_days(session: Session, arrivals: Sequence[int]) -> int:
     """Days with window activity from the first to the last arrival, both included."""
-    if not results:
+    if not arrivals:
         return 0
-    arrivals = [r.case.inputs.file.arrived_at for r in results]
     day = func.date(ContextLogRow.ts / 1000.0, "unixepoch", "localtime")
     first, last = (
         ms_to_datetime(t).astimezone().date().isoformat() for t in (min(arrivals), max(arrivals))
@@ -235,27 +252,35 @@ def save_run(folder: Path, data: Mapping[str, Any]) -> Path:
 # ------------------------------------------------------------------ report (for the screen)
 
 
-def _num(x: float) -> str:
-    return f"{x:.1f}".removesuffix(".0")
-
-
 def _ratio(r: Ratio) -> str:
-    if r.value is None or r.interval is None:
+    s = shown(r)
+    if s is None:
         return "no data"
-    low, high = r.interval
-    text = f"{r.value:6.1%}  ({_num(r.hits)} of {_num(r.total)}, 95% range {low:.0%} to {high:.0%})"
+    text = f"{s.value:>6}  ({s.counted}, 95% range {s.range})"
     return text if r.files == r.total else f"{text} [{r.files} files]"
 
 
 def format_report(run: Run) -> str:
-    m = run.metrics
     labelled = [j for j in run.judged if j.labelled]
-    answers = len({j.group for j in labelled})
-    per_day = "no data" if m.inbox_per_day is None else f"{m.inbox_per_day:.1f} files"
     lines = [
         f"Engine {run.engine_version}: {len(run.judged)} files, {len(labelled)} labelled "
-        f"({answers} separate answers)",
+        f"({len({j.group for j in labelled})} separate answers)",
         "",
+        *headline(run.metrics),
+    ]
+    if run.redacted_files:
+        lines.append(
+            f"WARNING: window titles of {run.redacted_files} files were cleared by retention; "
+            "the engine saw less than it would have live."
+        )
+    names = {i: p.name for i, p in run.projects.items()}
+    paths = {r.case.file: r.case.inputs.file.path for r in run.results}
+    return "\n".join([*lines, *breakdown(run.metrics, names, paths)])
+
+
+def headline(m: Metrics) -> list[str]:
+    per_day = "no data" if m.inbox_per_day is None else f"{m.inbox_per_day:.1f} files"
+    lines = [
         f"Automatic precision  {_ratio(m.precision)}",
         f"Automatic rate       {_ratio(m.auto_rate)}",
         f"Inbox rate           {_ratio(m.inbox_rate)}",
@@ -270,32 +295,32 @@ def format_report(run: Run) -> str:
         lines.append(
             f"Inside project folders (not counted above): {_ratio(m.in_project_precision)}"
         )
-    if run.redacted_files:
-        lines.append(
-            f"WARNING: window titles of {run.redacted_files} files were cleared by retention; "
-            "the engine saw less than it would have live."
-        )
+    return lines
+
+
+def breakdown(m: Metrics, names: Mapping[int, str], paths: Mapping[str, str]) -> list[str]:
+    """Where the precision comes from, and every wrong automatic decision."""
+    lines: list[str] = []
     if m.precision.total:
         lines += ["", "Precision by score"]
         lines += [f"  {k}  {_ratio(r)}" for k, r in m.calibration.items() if r.total]
         for dim, keys in m.by.items():
             lines += ["", f"Precision by {dim.replace('_', ' ')}"]
             for key, r in sorted(keys.items(), key=lambda kv: -kv[1].total):
-                name = run.projects[int(key)].name if dim == "project" else key
+                name = names[int(key)] if dim == "project" else key
                 lines.append(f"  {name:20} {_ratio(r)}")
     if m.wrong:
         lines += ["", f"Wrong automatic decisions ({len(m.wrong)} files)"]
-        paths = {r.case.file: r.case.inputs.file.path for r in run.results}
         for j in m.wrong:
-            lines += _explain(j, paths[j.file], run.projects)
-    return "\n".join(lines)
+            lines += _explain(j, paths[j.file], names)
+    return lines
 
 
-def _explain(j: Judged, path: str, projects: Mapping[int, ProjectRow]) -> list[str]:
-    truth = "no project" if j.project_id is None else projects[j.project_id].name
+def _explain(j: Judged, path: str, names: Mapping[int, str]) -> list[str]:
+    truth = "no project" if j.project_id is None else names[j.project_id]
     lines = ["", f"  {path}", f"    should be: {truth}"]
     for c in j.decision.candidates:
-        lines.append(f"    {projects[c.project_id].name} ({c.score:.2f})")
+        lines.append(f"    {names[c.project_id]} ({c.score:.2f})")
         for family, e in c.strongest().items():
             title = f" [{e.window_title}]" if e.window_title else ""
             lines.append(f"      {family.value} {e.strength:.2f}: {e.reason}{title}")

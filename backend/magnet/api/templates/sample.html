@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_file.html" import item as show %}
+{% block title %}Check decisions{% endblock %}
+{% block main %}
+<div class="head">
+  <div><h1>Is this right?</h1>
+  <p class="muted">
+  {%- if not size %}Every automatic decision {{ "inside" if inside else "outside" }} project folders is checked.
+  {%- elif not items %}All {{ size }} are checked. Thank you.
+  {%- else %}{{ size }} automatic decisions picked at random, <span id="left">{{ items|length }}</span> to go. The first answer is what Magnet decided.{% endif %}</p></div>
+  <p><a href="/accuracy">Back to the numbers</a></p>
+</div>
+{% if items %}
+<ul class="list" id="items">
+{% for i in items %}{{ show(i, csrf, here, select=false) }}{% endfor %}
+</ul>
+<p class="keys small muted" id="keys">
+  <span><kbd>J</kbd> <kbd>K</kbd> next, previous</span> <span><kbd>1</kbd> right</span>
+  <span><kbd>2</kbd>–<kbd>9</kbd> another project</span> <span><kbd>N</kbd> no project</span>
+  <span><kbd>X</kbd> leave out (counts for nothing)</span> <span><kbd>O</kbd> open</span>
+  <span><kbd>Enter</kbd> why</span> <span><kbd>Z</kbd> change the last answer</span>
+</p>
+{% elif size %}<p><a class="button" href="{{ again }}">Check more</a></p>{% endif %}
+{% endblock %}

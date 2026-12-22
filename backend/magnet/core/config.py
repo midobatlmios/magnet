@@ -15,7 +15,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -81,6 +81,17 @@ class Settings(BaseSettings):
     dedup_window_s: float = Field(default=2.0, ge=0.5, le=30.0)
     # Spec §5.3: periodic rescan of watched folders.
     rescan_interval_s: float = Field(default=900.0, ge=60.0, le=86_400.0)
+    # Spec §5.6: a decision is automatic from this score and this lead over the next
+    # project; below the last one nothing is even a guess.
+    auto_min_score: float = Field(default=0.60, ge=0.0, le=1.0)
+    auto_min_margin: float = Field(default=0.20, ge=0.0, le=1.0)
+    unsure_min_score: float = Field(default=0.25, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _guesses_below_decisions(self) -> Settings:
+        if self.unsure_min_score > self.auto_min_score:
+            raise ValueError("unsure_min_score cannot be above auto_min_score")
+        return self
 
     @property
     def db_path(self) -> Path:
@@ -120,9 +131,18 @@ def resolve_settings_file(explicit: Path | None = None) -> Path | None:
         if not named.is_file():
             raise ConfigError(f"settings file not found: {named}")
         return named
-    data_dir = Path(os.environ.get(f"{ENV_PREFIX}DATA_DIR") or default_data_dir())
-    default = data_dir / SETTINGS_FILE_NAME
+    default = _default_file()
     return default if default.is_file() else None
+
+
+def _default_file() -> Path:
+    data_dir = Path(os.environ.get(f"{ENV_PREFIX}DATA_DIR") or default_data_dir())
+    return data_dir / SETTINGS_FILE_NAME
+
+
+def settings_file() -> Path:
+    """The settings file in use, or the one a first change creates."""
+    return resolve_settings_file() or _default_file()
 
 
 def load_settings(config_file: Path | None = None, **overrides: object) -> Settings:

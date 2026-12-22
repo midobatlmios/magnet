@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="csrf" content="{{ csrf }}">
+<title>{% block title %}Magnet{% endblock %} · Magnet</title>
+<link rel="icon" href="/static/magnet.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/magnet.css">
+<script src="/static/magnet.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="top">
+  <nav aria-label="Pages">
+  {% for href, label in (("/", "Overview"), ("/inbox", "Inbox"), ("/search", "Search"), ("/projects", "Projects"), ("/accuracy", "Accuracy"), ("/settings", "Settings")) %}
+    {% set here = path == href or (href != "/" and path.startswith(href + "/")) %}
+    <a href="{{ href }}"{% if here %} aria-current="page"{% endif %}>{{ label }}{% if href == "/inbox" and waiting %} <span class="badge" id="waiting">{{ waiting }}</span>{% endif %}</a>
+  {% endfor %}
+  </nav>
+  {% if paused %}<span class="state warn">Paused</span>{% endif %}
+</header>
+<main id="main" tabindex="-1">
+<div id="message" role="status" aria-live="polite">
+  {%- if message %}<p class="notice {{ message[0] }}">{{ message[1] }}</p>{% endif -%}
+</div>
+{% block main %}{% endblock %}
+</main>
+</body>
+</html>

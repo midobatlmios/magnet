@@ -11,7 +11,7 @@ import json
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from magnet.attribution import Decision
+from magnet.attribution import AttributionSettings, Decision
 from magnet.attribution.explanations import from_json, has_titles, to_json
 from magnet.core.clock import Clock
 from magnet.database.models import AttributionOutcome, AttributionRow, FileEventRow, FileRow
@@ -71,9 +71,12 @@ class LiveAttribution:
     file gives the same decision.
     """
 
-    def __init__(self, idle_threshold_ms: int, clock: Clock) -> None:
+    def __init__(
+        self, idle_threshold_ms: int, clock: Clock, settings: AttributionSettings | None = None
+    ) -> None:
         from magnet.attribution.decision import MagnetEngine
 
+        self.settings = settings or AttributionSettings()  # may be replaced at any time
         self._engine = MagnetEngine()
         self._idle_ms = idle_threshold_ms
         self._clock = clock
@@ -93,6 +96,7 @@ class LiveAttribution:
             file,
             load_projects(session),
             idle_threshold_ms=self._idle_ms,
+            settings=self.settings,
             reviews=load_facts(session),
         )
         row = store(session, file_id, self._engine.decide(built.inputs), self._clock.now_ms())

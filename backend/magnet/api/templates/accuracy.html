@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Accuracy{% endblock %}
+{% macro row(name, ratio, target="") %}
+<tr><td>{{ name }}</td>
+  {% set s = ratio|shown %}
+  {% if s %}<td class="r">{{ s.value }}</td><td class="r">{{ s.counted }}</td><td class="r">{{ s.range }}</td>
+  {% else %}<td class="r muted">no data yet</td><td></td><td></td>{% endif %}
+  <td class="r muted">{{ target }}</td></tr>
+{% endmacro %}
+{% block main %}
+{% set checked = m.precision.files %}
+<div class="head">
+  <div><h1>Accuracy</h1>
+  <p class="muted">How often Magnet is right when it places a file by itself. Only what you checked can count as right.</p></div>
+  {% if live.unchecked %}<a class="button" href="/accuracy/sample">Check {{ [live.unchecked, 10]|min }} at random</a>{% endif %}
+</div>
+
+<p>{{ checked|count }} automatic {{ "decision is" if checked == 1 else "decisions are" }} checked
+{%- if live.sampled %} ({{ live.sampled|count }} picked at random){% endif %}, {{ live.unchecked|count }} not yet.
+{% if live.unchecked and not checked %}Check a few to see the first numbers.{% elif live.unchecked %}The fairest numbers come from files picked at random.{% endif %}</p>
+
+<div class="scroll"><table class="numbers">
+  <tr><th>Outside project folders</th><th class="r">Result</th><th class="r">Counted</th><th class="r">95% range</th><th class="r">Target</th></tr>
+  {{ row("Automatic decisions that were right", m.precision, targets.precision) }}
+  {{ row("Files placed automatically", m.auto_rate) }}
+  {{ row("Files left for the inbox", m.inbox_rate) }}
+  {{ row("Inbox files whose project was in the first 3 guesses", m.inbox_recall, targets.recall) }}
+  <tr><td>Inbox files per active day</td>
+    {% if m.inbox_per_day is none %}<td class="r muted">no data yet</td><td></td>
+    {% else %}<td class="r">{{ "%.1f"|format(m.inbox_per_day) }}</td><td class="r">{{ m.inbox_files|count }} in {{ m.active_days|count }} {{ "day" if m.active_days == 1 else "days" }}</td>{% endif %}
+    <td></td><td class="r muted">{{ targets.per_day }}</td></tr>
+</table></div>
+<p class="muted small">The range says how sure a number is: it is wide while few files are checked. Files you answered together count as one.
+{% if m.precision_proven %}The target is reached, with enough checked decisions to be sure.
+{% else %}The target counts as reached with {{ targets.reviewed }} checked decisions and a range that starts at {{ targets.lower_bound }} or higher.{% endif %}</p>
+
+<h2>Inside project folders</h2>
+<p class="muted">These files are easy, so they are not in the numbers above.</p>
+<div class="scroll"><table class="numbers">
+  <tr><th></th><th class="r">Result</th><th class="r">Counted</th><th class="r">95% range</th><th></th></tr>
+  {{ row("Automatic decisions that were right", m.in_project_precision) }}
+</table></div>
+{% if live.unchecked_inside %}<p><a href="/accuracy/sample?inside">Check {{ [live.unchecked_inside, 10]|min }} of the {{ live.unchecked_inside|count }} not checked</a></p>{% endif %}
+
+{% if m.precision.total %}
+{% for title, rows in parts if rows %}
+<h2>{{ title }}</h2>
+<div class="scroll"><table class="numbers">
+  <tr><th></th><th class="r">Right</th><th class="r">Counted</th><th class="r">95% range</th><th></th></tr>
+  {% for name, ratio in rows %}{{ row(name, ratio) }}{% endfor %}
+</table></div>
+{% endfor %}
+{% endif %}
+
+{% if wrong %}
+<h2>Wrong automatic decisions</h2>
+<div class="scroll"><table>
+  <tr><th>File</th><th>Magnet said</th><th>It is</th></tr>
+  {% for file, path, said, right in wrong %}
+  <tr><td class="path"><a href="/files/{{ file }}">{{ path|filename }}</a></td><td>{{ said }}</td><td>{{ right or "no project" }}</td></tr>
+  {% endfor %}
+</table></div>
+{% endif %}
+{% endblock %}

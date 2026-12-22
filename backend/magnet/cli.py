@@ -28,6 +28,7 @@ from magnet.evaluation import snapshot_cli
 from magnet.launch import EXIT_ALREADY_RUNNING
 from magnet.privacy.pause import PauseControl
 from magnet.projects import cli as project_cli
+from magnet.search import cli as search_cli
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -70,6 +71,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     commands.add_parser("resume", help="resume recording")
     project_cli.add_parser(commands)
+    search_cli.add_parser(commands)
     snapshot_cli.add_parser(commands)
     re_ = commands.add_parser(
         "reattribute", help="decide again the files nobody reviewed (after an engine change)"
@@ -81,21 +83,22 @@ def build_parser() -> argparse.ArgumentParser:
         "status", help="engine and collector health (exit code 3 if something is wrong)"
     )
     status.add_argument("--json", action="store_true", help="machine-readable output")
+    open_ = commands.add_parser("open", help="open Magnet in your browser (it must be running)")
+    open_.add_argument("--no-browser", action="store_true", help="only print the link")
     view = commands.add_parser("view", help="open the read-only local viewer in your browser")
     view.add_argument("--no-browser", action="store_true", help="only print the link")
     return parser
 
 
 def _run(settings: Settings, out: TextIO) -> int:
+    from magnet.app import run
     from magnet.core.logging import setup_logging
-    from magnet.engine.engine import MagnetEngine
 
     setup_logging(settings)
-    engine = MagnetEngine(settings)
     stop = threading.Event()
     _stop_on_break(stop)
     print(f"Magnet engine starting (data: {settings.data_dir}). Press Ctrl+C to stop.", file=out)
-    engine.run_until(stop)
+    run(settings, stop)
     print("Magnet engine stopped.", file=out)
     return EXIT_OK
 
@@ -164,15 +167,19 @@ def _status(settings: Settings, out: TextIO, as_json: bool) -> int:
 
 
 def _reattribute(settings: Settings, out: TextIO, *, everything: bool, dry_run: bool) -> int:
+    from dataclasses import asdict
+
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
 
     from magnet.attribution.decision import MagnetEngine
     from magnet.engine import commands
     from magnet.engine.gate import ro_urls
+    from magnet.engine.inputs import attribution_settings
     from magnet.engine.reattribute import reattribute
 
     idle_ms = settings.idle_threshold_s * 1000
+    thresholds = attribution_settings(settings)
     if not settings.db_path.exists():
         print("No database yet: nothing to decide again.", file=out)
         return EXIT_OK
@@ -190,6 +197,7 @@ def _reattribute(settings: Settings, out: TextIO, *, everything: bool, dry_run: 
                     now_ms=SystemClock().now_ms(),
                     everything=everything,
                     write=False,
+                    settings=thresholds,
                 )
         finally:
             db.dispose()
@@ -205,7 +213,7 @@ def _reattribute(settings: Settings, out: TextIO, *, everything: bool, dry_run: 
         settings,
         SystemClock(),
         "reattribute",
-        {"everything": everything, "idle_threshold_ms": idle_ms},
+        {"everything": everything, "idle_threshold_ms": idle_ms, "settings": asdict(thresholds)},
         needs_revision=migrate.head_revision(),
     )
     print(
@@ -232,6 +240,27 @@ def _view(settings: Settings, out: TextIO, open_browser: bool) -> int:
         pass
     finally:
         viewer.close()
+    return EXIT_OK
+
+
+def _open(settings: Settings, out: TextIO, open_browser: bool) -> int:
+    import webbrowser
+
+    from magnet.api.security import Keys, load_secret
+    from magnet.api.server import link
+    from magnet.engine import health
+    from magnet.engine.status_report import build_report
+
+    clock = SystemClock()
+    web = ((health.read_status(settings.data_dir) or {}).get("components") or {}).get("web") or {}
+    if build_report(settings, clock).state != "running" or not web.get("alive"):
+        raise MagnetError("Magnet's web page is not running (start Magnet, or see: magnet status)")
+    url = link(int(web["port"]), Keys(load_secret(settings.data_dir), clock))
+    if open_browser:
+        webbrowser.open(url)
+        print("Magnet is opening in your browser.", file=out)
+    else:
+        print(f"This link works once, for a minute: {url}", file=out)
     return EXIT_OK
 
 
@@ -284,6 +313,8 @@ def main(
             return _pause(settings, out, args.duration)
         if args.command == "project":
             return project_cli.run(args, settings, out)
+        if args.command == "search":
+            return search_cli.run(args, settings, out)
         if args.command == "eval":
             return snapshot_cli.run(args, settings, out)
         if args.command == "resume":
@@ -296,6 +327,8 @@ def main(
                 return EXIT_ALREADY_RUNNING
         if args.command == "reattribute":
             return _reattribute(settings, out, everything=args.all, dry_run=args.dry_run)
+        if args.command == "open":
+            return _open(settings, out, not args.no_browser)
         if args.command == "view":
             return _view(settings, out, not args.no_browser)
         if args.command == "status":

@@ -17,19 +17,24 @@ from sqlalchemy.orm import Session
 from magnet.core.clock import Clock, SystemClock, ms_to_datetime
 from magnet.core.config import load_settings
 from magnet.core.errors import MagnetError
+from magnet.core.terminal import clean
 from magnet.database.models import ProjectRow
 from magnet.engine.gate import ro_urls
-from magnet.evaluation.labels import Hints, Item, Label, LabelStore, eligible, group, hints
+from magnet.evaluation.labels import (
+    Hints,
+    Item,
+    Label,
+    LabelStore,
+    eligible,
+    group,
+    hints,
+    with_answers,
+)
+from magnet.projects import folders
 from magnet.projects.merge import merged
 
 GATE_M2 = 50
 KEYS = "n = no project   s = skip for now   u = undo   f = show in folder   q = quit"
-
-
-def clean(text: str, width: int = 110) -> str:
-    """One printable line: titles and names come from other programs."""
-    line = "".join(c if c.isprintable() else " " for c in text)
-    return line if len(line) <= width else line[: width - 3] + "..."
 
 
 def show_in_folder(path: str) -> None:
@@ -136,8 +141,11 @@ class Labeller:
 
     def stats(self, items: Sequence[Item]) -> None:
         labels = self._store.labels
-        left = sum(item.public_id not in labels for item in items)
+        known = with_answers(self._session, labels)
+        left = sum(item.public_id not in known for item in items)
         self._print(f"\n{len(labels)} files labelled, {left} left")
+        if more := len(known.keys() - labels.keys()):
+            self._print(f"{more} more answered in Magnet itself (they count as labels too)")
         self._print(
             f"{self._store.judgements()} of {GATE_M2} separate answers for GATE M2 "
             "(files answered together count once)"
@@ -151,14 +159,7 @@ class Labeller:
 
 
 def watched_folders() -> list[str]:
-    from magnet.collectors.known_folders import resolve_watched_folders
-    from magnet.collectors.win32 import Win32FolderApi
-
-    s = load_settings()
-    found = resolve_watched_folders(
-        Win32FolderApi(), s.watched_known_folders, s.extra_watched_folders
-    )
-    return [str(f.path) for f in found]
+    return folders.watched(load_settings())
 
 
 def main(labels_dir: Path, description: str, argv: list[str] | None = None) -> int:
@@ -189,7 +190,8 @@ def main(labels_dir: Path, description: str, argv: list[str] | None = None) -> i
                 if not labeller.projects:
                     print("Register your projects first: python -m magnet project add ...")
                     return 1
-                todo = [i for i in items if args.redo or i.public_id not in store.labels]
+                known = with_answers(session, store.labels)
+                todo = [i for i in items if args.redo or i.public_id not in known]
                 labeller.run(group(todo, watched_folders()))
             labeller.stats(items)
     except MagnetError as exc:

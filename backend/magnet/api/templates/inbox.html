@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_file.html" import item as show, answers %}
+{% block title %}Inbox{% endblock %}
+{% block main %}
+<div class="head">
+  <div>
+    <h1>{% if gone %}Files that are not there any more{% else %}Inbox{% endif %}</h1>
+    <p class="muted">
+    {% if not inbox.total %}Nothing waits for you.
+    {% else %}<span id="guess">{{ inbox.unsure|count }}</span> with a guess, <span id="other">{{ inbox.unattributed|count }}</span> without. Which project is each file for?{% endif %}
+    </p>
+  </div>
+  {% if gone %}<p><a href="/inbox">Back to the inbox</a></p>
+  {% elif inbox.gone %}<p class="small"><a href="/inbox?gone">{{ inbox.gone|count }} more that {{ "is" if inbox.gone == 1 else "are" }} not there any more</a></p>{% endif %}
+</div>
+
+{% if not inbox.total %}
+<p>New files that Magnet cannot place by itself will appear here. What you answer is also what it learns from.</p>
+{% else %}
+{% if inbox.folders %}
+<details class="folders"><summary>Leave out a whole folder at once</summary>
+<p class="muted small">For folders that have nothing to do with a project. Files with a guess stay.</p>
+{% for f in inbox.folders %}
+<form class="row" method="post" action="/inbox/leave-out-folder">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="like" value="{{ f.like }}">
+  {% if gone %}<input type="hidden" name="gone" value="1">{% endif %}
+  <button>Leave out {{ f.files|count }} files</button> <span class="path">{{ f.folder }}</span>
+</form>
+{% endfor %}
+</details>
+{% endif %}
+
+<ul class="list" id="items"{% if not gone %} data-waiting{% endif %}>
+{% for i in inbox["items"] %}{{ show(i, csrf, "/inbox/answer", gone_too=gone) }}{% endfor %}
+</ul>
+{% if inbox.total > inbox["items"]|length %}<p class="muted">The next ones come when these are done.</p>{% endif %}
+
+<form id="bulk" class="bar" method="post" action="/inbox/answer">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if gone %}<input type="hidden" name="gone" value="1">{% endif %}
+  <strong id="selected">The selected files:</strong>
+  {{ answers(projects) }}
+</form>
+<p class="keys small muted" id="keys">
+  <span><kbd>J</kbd> <kbd>K</kbd> next, previous</span> <span><kbd>1</kbd>–<kbd>9</kbd> project</span>
+  <span><kbd>N</kbd> no project</span> <span><kbd>X</kbd> leave out (counts for nothing)</span>
+  <span><kbd>O</kbd> open</span> <span><kbd>Enter</kbd> why</span> <span><kbd>Space</kbd> select</span>
+  <span><kbd>A</kbd> select all</span> <span><kbd>Z</kbd> change the last answer</span>
+</p>
+{% endif %}
+{% endblock %}
