@@ -7,13 +7,15 @@ runs it on the writer queue and puts the answer in ``<id>.answer``. With the eng
 stopped, the CLI takes ``magnet.lock`` and runs the same code itself.
 
 A claimed request is always answered. One the engine has not claimed can be taken
-back by the CLI, so "not done" in an error message is true.
+back by the CLI, so "not done" in an error message is true. The engine renews the time of
+the claimed file after every step of a long command: the CLI waits as long as that goes on.
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
+import os
 import time
 import uuid
 from collections.abc import Callable
@@ -32,6 +34,7 @@ from magnet.database import migrate
 from magnet.database.engine import create_db_engine
 from magnet.database.lock import LockHeldError, WriteLock
 from magnet.database.write_queue import WriteQueue
+from magnet.engine.reattribute import Write, in_steps
 from magnet.projects import merge, registry, repositories, roots
 
 log = get_logger(__name__)
@@ -39,7 +42,7 @@ log = get_logger(__name__)
 FOLDER = "commands"
 STALE_S = 60.0  # left by a CLI that was closed: never run it later by surprise
 CLAIM_TIMEOUT_S = 10.0
-ANSWER_TIMEOUT_S = 40.0  # longer than the writer's own 30 s timeout
+ANSWER_TIMEOUT_S = 40.0  # for one step; longer than the writer's own 30 s timeout
 
 
 def _change(data: dict[str, Any]) -> registry.ProjectChange:
@@ -48,7 +51,23 @@ def _change(data: dict[str, Any]) -> registry.ProjectChange:
     return change
 
 
-def execute(session: Session, request: dict[str, Any], now_ms: int) -> int:
+def execute(write: Write, request: dict[str, Any], now_ms: int) -> int:
+    if request["op"] == "reattribute":
+        from magnet.attribution.decision import MagnetEngine
+
+        data = request["change"]
+        return in_steps(
+            write,
+            MagnetEngine(),
+            idle_threshold_ms=data["idle_threshold_ms"],
+            now_ms=now_ms,
+            everything=data["everything"],
+            settings=AttributionSettings(**data.get("settings", {})),
+        )
+    return write(lambda session: _change_projects(session, request, now_ms))
+
+
+def _change_projects(session: Session, request: dict[str, Any], now_ms: int) -> int:
     if request["op"] == "project_repositories":
         found = {
             project: [repositories.FoundRepository(**r) for r in rows]
@@ -57,18 +76,6 @@ def execute(session: Session, request: dict[str, Any], now_ms: int) -> int:
         repositories.store(session, repositories.RepositoryScan(found))
         return 0
     data = request["change"]
-    if request["op"] == "reattribute":
-        from magnet.attribution.decision import MagnetEngine
-        from magnet.engine.reattribute import reattribute
-
-        return reattribute(
-            session,
-            MagnetEngine(),
-            idle_threshold_ms=data["idle_threshold_ms"],
-            now_ms=now_ms,
-            everything=data["everything"],
-            settings=AttributionSettings(**data.get("settings", {})),
-        ).changed
     if request["op"] == "project_merge":
         return merge.merge(session, data["source"], data["into"], now_ms)
     if request["op"] == "project_root_add":
@@ -113,10 +120,15 @@ class CommandInbox:
                 log.warning("command file not handled", exc_info=True)
 
     def _run(self, claimed: Path) -> None:
+        def write[T](work: Callable[[Session], T]) -> T:
+            result = self._queue.call(work)
+            with contextlib.suppress(OSError):
+                os.utime(claimed)
+            return result
+
         try:
             request = json.loads(claimed.read_text(encoding="utf-8"))
-            now = self._clock.now_ms()
-            answer: dict[str, Any] = {"id": self._queue.call(lambda s: execute(s, request, now))}
+            answer: dict[str, Any] = {"id": execute(write, request, self._clock.now_ms())}
         except MagnetError as exc:
             answer = {"error": str(exc)}
         except Exception as exc:
@@ -158,7 +170,11 @@ def submit(
             db = create_db_engine(settings.db_path)
             try:
                 with Session(db) as session, session.begin():
-                    return execute(session, request, clock.now_ms())
+
+                    def write[T](work: Callable[[Session], T]) -> T:
+                        return work(session)
+
+                    return execute(write, request, clock.now_ms())
             finally:
                 db.dispose()
     except LockHeldError:
@@ -180,11 +196,17 @@ def _ask_engine(folder: Path, request: dict[str, Any], claim_timeout_s: float) -
         except OSError:
             pass  # claimed at the last moment: wait for the answer below
         else:
+            if any(folder.glob("*.claimed")):
+                raise DatabaseError(
+                    "the Magnet engine is busy with another command; nothing was changed. "
+                    "Try again in a minute."
+                )
             raise DatabaseError(
                 "the Magnet engine did not answer; nothing was changed. "
                 "If Magnet was just updated, restart the engine (or sign in again)."
             )
-    if not _wait(answer_path.exists, ANSWER_TIMEOUT_S):
+    claimed = path.with_suffix(".claimed")
+    if not _wait(answer_path.exists, ANSWER_TIMEOUT_S, lambda: _changed_at(claimed)):
         raise DatabaseError("no answer from the engine; check with: magnet project list")
     answer = json.loads(answer_path.read_text(encoding="utf-8"))
     with contextlib.suppress(OSError):
@@ -194,10 +216,22 @@ def _ask_engine(folder: Path, request: dict[str, Any], claim_timeout_s: float) -
     return int(answer["id"])
 
 
-def _wait(done: Callable[[], bool], timeout_s: float) -> bool:
-    deadline = time.monotonic() + timeout_s
+def _changed_at(path: Path) -> int:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+def _wait(
+    done: Callable[[], bool], timeout_s: float, progress: Callable[[], int] = lambda: 0
+) -> bool:
+    """Until ``done``, at most ``timeout_s`` after the last time ``progress`` changed."""
+    last, deadline = progress(), time.monotonic() + timeout_s
     while not done():
-        if time.monotonic() > deadline:
+        if (now := progress()) != last:
+            last, deadline = now, time.monotonic() + timeout_s
+        elif time.monotonic() > deadline:
             return False
         time.sleep(0.05)
     return True

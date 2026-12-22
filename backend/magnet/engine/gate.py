@@ -15,7 +15,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from magnet.collectors.known_folders import resolve_watched_folders, watch_roots
-from magnet.collectors.rescan import diff, scan_tree
+from magnet.collectors.rescan import SnapshotKnownFiles, differences
 from magnet.core.config import Settings
 from magnet.database.engine import read_only_url
 from magnet.database.repositories import files as files_repo
@@ -24,6 +24,7 @@ from magnet.engine.engine import FOOTPRINT_FILE, FOOTPRINT_S
 from magnet.engine.session_log import PowerEvent, ended_by_windows, read_power_events
 from magnet.launch import STARTUP_LOG
 from magnet.privacy import rules
+from magnet.privacy.redaction import PrivacyFilter
 
 MAX_STEP_S = 2.5 * FOOTPRINT_S  # a longer gap = machine asleep or engine off: not counted
 
@@ -110,12 +111,11 @@ def missed(settings: Settings, db_url: str) -> dict[str, int]:
     counts = {"created": 0, "deleted": 0, "modified": 0}
     try:
         with Session(exclusions_db) as s:
-            excl = load_exclusion_set(s)
+            privacy = PrivacyFilter(load_exclusion_set(s))
             for f in watch_roots(folders):
                 root = str(f.path)
-                disk = {p: st for p, st in scan_tree(root).items() if not excl.path_excluded(p)}
-                known = files_repo.present_under(s, root)
-                for obs in diff(root, disk, known, 0, root):
+                known = SnapshotKnownFiles(files_repo.present_under(s, root))
+                for obs in differences(root, known, 0, root, privacy=privacy):
                     counts[obs.kind.value] = counts.get(obs.kind.value, 0) + 1
     finally:
         exclusions_db.dispose()

@@ -131,6 +131,7 @@ def test_events_keep_order_across_subtrees(
         p("project", "node_modules", "react", "index.js"),
         p("project", ".git", "HEAD"),
         p("project", "Node_Modules", "x.js"),  # case-insensitive
+        p("shop", "vendor", "laravel", "Kernel.php"),
         p("py", ".venv", "Lib", "site.py"),
         p("py", "src", "__pycache__", "m.cpython-312.pyc"),
         p("app", "dist", "bundle.js"),
@@ -163,8 +164,9 @@ def test_similar_names_not_skipped(
 ) -> None:
     proc.handle(C, p("build-notes.md"))  # a file named like a skip dir is fine
     proc.handle(C, p("project", "builder", "a.py"))
+    proc.handle(C, p("vendors", "offer.pdf"))
     settle(proc, clock)
-    assert len(out) == 2
+    assert len(out) == 3
 
 
 def test_unicode_paths(

@@ -34,6 +34,10 @@ class PrivacyFilter:
             return obs.stripped()
         return obs
 
+    def folder_allowed(self, path: str) -> bool:
+        """For scans: False if there is no need to look into this folder at all."""
+        return not self._exclusions.folder_excluded(path)
+
     def path_allowed(self, path: str) -> bool:
         """For the file watcher: False if the path must not be recorded at all."""
         return not self._exclusions.path_excluded(path)

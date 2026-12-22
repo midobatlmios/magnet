@@ -15,6 +15,8 @@ from magnet.collectors.startup import catch_up, find_temp_downloads
 from magnet.core.clock import FakeClock
 from magnet.core.observations import FileEventKind, FileObservation
 from magnet.database.repositories import engine_state
+from magnet.privacy.exclusions import PATH, ExclusionRule, ExclusionSet
+from magnet.privacy.redaction import PrivacyFilter
 
 T0 = 1_800_000_000_000
 
@@ -48,6 +50,27 @@ def test_first_run_records_everything_as_baseline(root: Path) -> None:
     assert result.first_run and result.baseline == 2
     assert names(out) == [("baseline", "created", "cv.pdf"), ("baseline", "created", "main.ts")]
     assert result.created == 0  # nothing claims to have "arrived while not running"
+
+
+def test_excluded_folders_are_not_looked_into(root: Path) -> None:
+    write(root / "app" / "routes.php")
+    write(root / "app" / "storage" / "logs" / "a.log")
+    write(root / "app" / "storage" / "b.zip.part")
+    write(root / "c.zip.part")
+    storage = ExclusionRule(PATH, str(root / "app" / "storage"))
+    privacy = PrivacyFilter(ExclusionSet.from_rules([storage]))
+    out: list[FileObservation] = []
+    result = catch_up(
+        [root],
+        SnapshotKnownFiles(),
+        out.append,
+        FakeClock(T0),
+        last_run_ms=None,
+        tracker=DownloadTracker(),
+        privacy=privacy,
+    )
+    assert names(out) == [("baseline", "created", "routes.php")]
+    assert (result.baseline, result.pending_downloads) == (1, 1)
 
 
 def test_later_run_with_nothing_changed_emits_nothing(root: Path) -> None:

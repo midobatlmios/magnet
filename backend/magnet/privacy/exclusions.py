@@ -113,11 +113,14 @@ class ExclusionSet:
 
     # ------------------------------------------------------------ files
 
+    def folder_excluded(self, path: str) -> bool:
+        """True if ``path`` is an excluded folder or inside one."""
+        norm = _norm_path(path)
+        return any(norm == p or norm.startswith(p + "\\") for p in self.path_prefixes)
+
     def path_excluded(self, path: str) -> bool:
         """True if ``path`` is inside an excluded folder or has an excluded extension."""
-        norm = _norm_path(path)
-        for prefix in self.path_prefixes:
-            if norm == prefix or norm.startswith(prefix + "\\"):
-                return True
+        if self.folder_excluded(path):
+            return True
         suffix = PureWindowsPath(path).suffix.casefold()
         return bool(suffix) and suffix in self.extensions

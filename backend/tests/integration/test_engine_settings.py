@@ -77,6 +77,11 @@ def test_folders_can_change_while_it_runs(
     for folder in (work, scans):
         folder.mkdir()
         (folder / f"old {folder.name}.txt").write_text("years old")
+    storage = work / "storage"
+    storage.mkdir()
+    (storage / "cache.txt").write_text("not worth recording")
+    services.write(lambda s: rules.add(s, "path", str(storage), engine.clock.now_ms()))
+    services.controls.exclusions_changed()
 
     services.change_settings(extra_watched_folders=[str(work)])
     (work / "new.txt").write_text("arrives now")
@@ -85,6 +90,8 @@ def test_folders_can_change_while_it_runs(
     assert baseline(db) == {
         "cv.pdf": True, "old Work.txt": True, "new.txt": False, "still.txt": False,
     }  # fmt: skip
+    assert engine.parts.pipeline is not None
+    assert engine.parts.pipeline.stats.excluded == 0  # the scan did not even look in there
     status = health.read_status(settings.data_dir) or {}
     assert str(work) in [f["path"] for f in status["folders"]]
     assert [t.name for t in engine.parts.threads].count("magnet-gate") == 1

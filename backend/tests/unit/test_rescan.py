@@ -21,6 +21,8 @@ from magnet.core.clock import FakeClock, SystemClock
 from magnet.core.config import load_settings
 from magnet.core.errors import ConfigError
 from magnet.core.observations import FileEventKind, FileObservation
+from magnet.privacy.exclusions import EXTENSION, PATH, ExclusionRule, ExclusionSet
+from magnet.privacy.redaction import PrivacyFilter
 
 C, M, D = FileEventKind.CREATED, FileEventKind.MODIFIED, FileEventKind.DELETED
 T0 = 1_800_000_000_000
@@ -55,6 +57,7 @@ def test_scan_tree_filters_like_the_watcher(root: Path) -> None:
         write(root / "build-notes.md"),
     ]
     write(root / "project" / "node_modules" / "react" / "index.js")
+    write(root / "project" / "vendor" / "laravel" / "Kernel.php")
     write(root / "project" / ".git" / "HEAD")
     write(root / "desktop.ini")
     write(root / "movie.mkv.part")  # download in progress
@@ -63,6 +66,20 @@ def test_scan_tree_filters_like_the_watcher(root: Path) -> None:
     assert sorted(found) == sorted(str(p) for p in keep)
     size, mtime = found[str(keep[0])]
     assert size == 1 and mtime == keep[0].stat().st_mtime_ns
+
+
+def test_scan_tree_enters_only_allowed_folders(root: Path) -> None:
+    keep = write(root / "app" / "routes.php")
+    write(root / "app" / "storage" / "logs" / "a.log")
+    asked: list[str] = []
+
+    def enter(folder: str) -> bool:
+        asked.append(folder)
+        return not folder.endswith("storage")
+
+    assert list(scan_tree(str(root), enter=enter)) == [str(keep)]
+    assert asked == [str(root), str(root / "app"), str(root / "app" / "storage")]  # never "logs"
+    assert scan_tree(str(root / "app" / "storage"), enter=enter) == {}  # nor asked for by name
 
 
 def test_scan_tree_missing_folder_is_empty(tmp_path: Path) -> None:
@@ -152,6 +169,36 @@ def test_subtree_rescan_after_burst(root: Path) -> None:
     r.run_pending()
     assert len(out) == 300
     assert all(o.kind is C and o.root == str(root) for o in out)
+
+
+def test_what_is_excluded_is_neither_new_nor_gone(root: Path) -> None:
+    storage = root / "app" / "storage"
+    earlier = [write(storage / "kept.pdf"), write(storage / "removed.pdf"), write(root / "a.kdbx")]
+    known = snapshot(root)  # recorded before the user excluded them
+    earlier[1].unlink()
+    earlier[2].unlink()
+    write(storage / "cache" / "1.php")
+    write(root / "b.kdbx")
+    write(root / "app" / "routes.php")
+    folder, kind = ExclusionRule(PATH, str(storage)), ExclusionRule(EXTENSION, ".kdbx")
+    privacy = PrivacyFilter(ExclusionSet.from_rules([folder, kind]))
+    out: list[FileObservation] = []
+    r = Rescanner([root], known, out.append, FakeClock(T0), privacy=privacy)
+
+    r.request_all()
+    r.request(str(storage))  # e.g. after a burst in it
+    assert r.run_pending() == 1
+    assert [(o.kind, Path(o.path).name) for o in out] == [(C, "routes.php")]
+
+    # The user can take an exclusion back at any time: the next scan knows it.
+    privacy.update(ExclusionSet.from_rules([kind]))
+    out.clear()
+    r.request(str(storage))
+    r.run_pending()
+    assert sorted((o.kind.value, Path(o.path).name) for o in out) == [
+        ("created", "1.php"),
+        ("deleted", "removed.pdf"),
+    ]
 
 
 # ------------------------------------------------------------------ requests

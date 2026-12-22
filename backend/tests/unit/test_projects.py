@@ -6,6 +6,7 @@ import io
 import json
 import os
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -194,6 +195,43 @@ def test_silent_engine_means_nothing_changed(tmp_path: Path) -> None:
             settings, SystemClock(), "project_add", ProjectChange(name="x"), claim_timeout_s=0.1
         )
     assert list((settings.data_dir / "commands").iterdir()) == []  # taken back
+
+
+def test_the_cli_waits_as_long_as_the_engine_makes_progress(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(commands, "ANSWER_TIMEOUT_S", 0.6)
+    settings = load_settings(data_dir=tmp_path / "data")
+    folder = settings.data_dir / "commands"
+
+    def engine(steps: int, answer: bool) -> None:
+        while not (waiting := list(folder.glob("*.json"))):
+            time.sleep(0.01)
+        claimed = waiting[0].rename(waiting[0].with_suffix(".claimed"))
+        for _ in range(steps):
+            time.sleep(0.2)
+            os.utime(claimed)
+        if answer:
+            claimed.with_suffix(".answer").write_text('{"id": 7}', "utf-8")
+            claimed.unlink()
+
+    def ask(steps: int, *, answer: bool) -> int:
+        other = threading.Thread(target=engine, args=(steps, answer))
+        other.start()
+        try:
+            return commands.submit(settings, SystemClock(), "reattribute", {})
+        finally:
+            other.join()
+
+    with WriteLock(settings.data_dir):
+        folder.mkdir(parents=True)
+        assert ask(6, answer=True) == 7  # 1.2 s of work, twice the limit for one step
+        with pytest.raises(DatabaseError, match="no answer from the engine"):
+            ask(0, answer=False)
+        # That one was never finished: the next command says what the matter is.
+        with pytest.raises(DatabaseError, match="busy with another command; nothing was changed"):
+            commands.submit(settings, SystemClock(), "project_add", {}, claim_timeout_s=0.1)
+    assert [p.suffix for p in folder.iterdir()] == [".claimed"]
 
 
 def test_old_and_broken_requests(engine: Engine, tmp_path: Path) -> None:

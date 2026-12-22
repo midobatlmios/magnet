@@ -306,7 +306,12 @@ class MagnetEngine:
         )
         known = DbKnownFiles(p.db)
         p.rescanner = Rescanner(
-            roots, known, self._into_tracker, self.clock, interval_s=s.rescan_interval_s
+            roots,
+            known,
+            self._into_tracker,
+            self.clock,
+            privacy=p.privacy,
+            interval_s=s.rescan_interval_s,
         )
         p.processor = FileEventProcessor(
             roots, self._into_tracker, self.clock, request_rescan=p.rescanner.request
@@ -322,6 +327,7 @@ class MagnetEngine:
             self.clock,
             last_run_ms=last_run,
             tracker=p.tracker,
+            privacy=p.privacy,
             new_roots=new_roots,
         )
         p.queue.call(lambda session: engine_state.record_watched(session, roots))

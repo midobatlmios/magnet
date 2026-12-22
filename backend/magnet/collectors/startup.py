@@ -28,10 +28,11 @@ from pathlib import Path
 
 from magnet.collectors.downloads import DownloadTracker, is_temp_name
 from magnet.collectors.file_watcher import DEFAULT_SKIP_DIRS
-from magnet.collectors.rescan import KnownFiles, diff, scan_tree
+from magnet.collectors.rescan import KnownFiles, differences
 from magnet.core.clock import Clock
 from magnet.core.logging import get_logger
 from magnet.core.observations import FileEventKind, FileObservation
+from magnet.privacy.redaction import PrivacyFilter
 
 log = get_logger(__name__)
 
@@ -48,12 +49,21 @@ class CatchUpResult:
     pending_downloads: int = 0
 
 
-def find_temp_downloads(folder: str, skip_dirs: Iterable[str] = DEFAULT_SKIP_DIRS) -> list[str]:
+def find_temp_downloads(
+    folder: str,
+    skip_dirs: Iterable[str] = DEFAULT_SKIP_DIRS,
+    privacy: PrivacyFilter | None = None,
+) -> list[str]:
     """Temporary download files under ``folder`` (the files ``scan_tree`` leaves out)."""
     skip = frozenset(s.casefold() for s in skip_dirs)
     found: list[str] = []
     for current, dirs, files in os.walk(folder):
-        dirs[:] = [d for d in dirs if d.casefold() not in skip]
+        dirs[:] = [
+            d
+            for d in dirs
+            if d.casefold() not in skip
+            and (privacy is None or privacy.folder_allowed(str(Path(current, d))))
+        ]
         found.extend(str(Path(current, f)) for f in files if is_temp_name(f))
     return found
 
@@ -67,6 +77,7 @@ def catch_up(
     last_run_ms: int | None,
     tracker: DownloadTracker | None = None,
     skip_dirs: Iterable[str] = DEFAULT_SKIP_DIRS,
+    privacy: PrivacyFilter | None = None,
     new_roots: Collection[str] = (),
 ) -> CatchUpResult:
     """Bring the record up to date with the disk. Emits observations; returns counts."""
@@ -75,14 +86,14 @@ def catch_up(
     skip = tuple(skip_dirs)
     for root in (str(r) for r in roots):
         if tracker is not None:
-            for temp in find_temp_downloads(root, skip):
+            for temp in find_temp_downloads(root, skip, privacy):
                 tracker.process(FileObservation(now, FileEventKind.CREATED, temp, root))
                 result.pending_downloads += 1
         quiet = result.first_run or root in new_roots
-        differences = diff(
-            root, scan_tree(root, skip), known.known_under(root), now, root, source="startup"
+        found = differences(
+            root, known, now, root, skip_dirs=skip, privacy=privacy, source="startup"
         )
-        for obs in differences:
+        for obs in found:
             if quiet and obs.kind is FileEventKind.CREATED:
                 _send(emit, replace(obs, source="baseline"))
                 result.baseline += 1

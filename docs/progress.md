@@ -8,6 +8,23 @@ Never claim a feature works without a test that shows it.
 
 ---
 
+### 2026-12-22 — Three project folders outside the Desktop are watched
+- **Why:** Magnet saw the work in Bank Management, Conge_4 and a client project only through window titles, and Bank Management in none of them. Now every new or changed file there counts for its project.
+- **Scans stay out of excluded folders** (D51). Before, the files in them were found as new every 15 minutes and thrown away one by one. What was recorded there before the exclusion is not reported as gone. `vendor` (PHP libraries) joins the skip list (D1).
+- **`magnet reattribute` works in small steps** (D36): 10 decisions per transaction, about half a second, so other changes are saved in between. The command line waits as long as the engine makes progress; before, it was one step of 23 s with a limit of 30 s. A file answered meanwhile is left alone, and a second command is told that the engine is busy.
+- Files changed: backend/magnet/collectors/{file_watcher,rescan,startup}.py, backend/magnet/privacy/{exclusions,redaction}.py, backend/magnet/engine/{commands,reattribute,engine,gate}.py, tests, docs/*
+- Tests: **1,462 passed** (9 new), ruff, mypy and import contracts clean, coverage 95 %, core modules 97 %.
+- **On the real data since 2026-12-22 19:37** (user OK): clean stop after 0.9 s, up again after 2.4 s. First `conge_4\storage` was excluded, then the three folders were added, all on the Settings page. 1,905 files are recorded as known (871, 672 and 362, as counted before), 24,000 files of Conge_4 are left out, nothing new is in the inbox and no decision changed. Comparing all 7 folders with the record takes 0.5 s and finds no difference. 0.9 % of one core over 30 s, 118 MB.
+- Known limits: a folder of your own called exactly `vendor` is not watched. A folder that is already watched itself cannot be registered as a project (register first, then watch). The small steps were only used in tests so far: no real decision had to be made again. Library Management System and Smart Task Manager are not watched.
+- Next: GATE M5 (user), then M6.1 — path reconciliation.
+
+### 2026-12-22 — Five more projects registered (pointed out by the user)
+- Magnet only knew the three projects on the Desktop. Five more are directly in the user's home folder, and are now registered: Bank Management, Conge_4 (also under the title of its web page), Library Management System, Smart Task Manager and a client project. The home folder (1 level) is now a place where `magnet project discover` looks. No code changed.
+- Tried on a copy first (deleted again), then on the real data: 109 of 479 unreviewed decisions were made again with `magnet reattribute --all`, 3 files are now placed automatically, and 54 links between work sessions and the new projects were found.
+- **For GATE M3:** the 206 labels say "no project", but they were given when only three projects existed. None of these files points to one of the five, so nothing proves them wrong; still, go through them again (`label.py --redo`) before the gate.
+- **Open (done later that day, see above):** these folders are not watched, so work in them is only seen through window titles, and Bank Management is in none of them. The three active ones have about 1,900 files. Conge_4 first needs `vendor` and `storage` to be skipped (24,000 files of libraries and stored data).
+- **Found (fixed later that day, see above):** on the running engine `reattribute --all` is one single step of the writer: 23 s for 479 decisions, and the limit is 30 s. Nothing else can be saved meanwhile. It should work in small steps.
+
 ### 2026-12-22 — M5.8 Tray, and the evidence for GATE M5
 - Built: an icon next to the clock. Its menu says what Magnet is doing and has Open Magnet (also a left click), Pause for 1 hour, Pause until I resume, Project focus and Exit. Blue means recording, a green dot focus, grey paused, an orange "!" that something does not work. Rules in D50.
 - **Project focus** (family F) now has its switch: the project picked in the menu counts for new files for 2 hours, or until you leave the PC, lock it, or pause or stop Magnet. Focus alone never decides; the inbox proposes that project first.

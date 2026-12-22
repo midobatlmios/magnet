@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import io
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -13,8 +14,11 @@ from sqlalchemy.orm import Session
 from magnet.attribution import Decision, Outcome
 from magnet.attribution.decision import MagnetEngine
 from magnet.cli import main
+from magnet.core.clock import FakeClock, SystemClock
+from magnet.core.config import load_settings
 from magnet.core.observations import ContextEvent
 from magnet.database.engine import create_db_engine
+from magnet.database.lock import WriteLock
 from magnet.database.models import (
     AttributionRow,
     ContextLogRow,
@@ -25,8 +29,10 @@ from magnet.database.models import (
 )
 from magnet.database.repositories import attributions
 from magnet.database.repositories import files as files_repo
+from magnet.database.write_queue import WriteQueue
+from magnet.engine import commands
 from magnet.engine.decisions import load, store
-from magnet.engine.reattribute import Summary, reattribute
+from magnet.engine.reattribute import STEP, Summary, in_steps, reattribute
 from magnet.projects import registry
 from magnet.projects.registry import ProjectChange
 
@@ -112,6 +118,68 @@ def test_a_dry_run_writes_nothing(s: Session) -> None:
     summary = run(s, write=False)
     assert summary.changed == 1
     assert len(s.scalars(select(AttributionRow)).all()) == 1
+
+
+def test_in_steps_others_get_their_turn_in_between(s: Session) -> None:
+    pid, first = setup(s)
+    ids = [store(s, first, old_decision(), T)]
+    for n in range(2 * STEP):
+        facts = files_repo.FileFacts(path=rf"C:\Users\sam\Downloads\data {n}.json", ts=T)
+        file_id = files_repo.record_present(
+            s, facts, FileEventType.CREATED, FileEventSource.WATCHER
+        )
+        ids.append(store(s, file_id, old_decision(), T))
+    done: list[int] = []  # new decisions there are after each piece of work
+
+    def write[R](work: Callable[[Session], R]) -> R:
+        result = work(s)
+        s.flush()
+        new = select(AttributionRow.id).where(AttributionRow.engine_version != "inbox-1")
+        done.append(len(s.scalars(new).all()))
+        if len(done) == 2:  # the user answers one that is still to come
+            attributions.review(s, ids[-1], ReviewVerdict.CORRECT, None, ReviewVia.INBOX, T + 5)
+        return result
+
+    changed = in_steps(write, MagnetEngine(), idle_threshold_ms=IDLE, now_ms=T + 99)
+    assert changed == 2 * STEP
+    assert done == [0, STEP, 2 * STEP, 2 * STEP]  # the list, then ten, ten, and none
+    current = select(AttributionRow).where(AttributionRow.superseded_by.is_(None))
+    rows = s.scalars(current.order_by(AttributionRow.id)).all()
+    assert [r.id for r in rows if r.engine_version == "inbox-1"] == [ids[-1]]
+    assert {(r.outcome.value, r.project_id) for r in rows if r.id != ids[-1]} == {("auto", pid)}
+
+    # Everything once more: the new rows are looked at once, and add nothing.
+    done.clear()
+    again = in_steps(write, MagnetEngine(), idle_threshold_ms=IDLE, now_ms=T, everything=True)
+    assert again == 0 and len(done) == 3
+
+
+def test_through_the_running_engine(engine: Engine, migrated_db: Path) -> None:
+    with Session(engine) as s, s.begin():
+        pid, file_id = setup(s)
+        store(s, file_id, old_decision(), T)
+    settings = load_settings(data_dir=migrated_db.parent)
+    stop = threading.Event()
+    with WriteLock(settings.data_dir), WriteQueue(engine) as queue:
+        inbox = commands.CommandInbox(settings.data_dir, queue, FakeClock(T + 99))
+
+        def housekeeping() -> None:
+            while not stop.wait(0.02):
+                inbox.process()
+
+        thread = threading.Thread(target=housekeeping)
+        thread.start()
+        try:
+            request = {"everything": False, "idle_threshold_ms": IDLE}
+            assert commands.submit(settings, SystemClock(), "reattribute", request) == 1
+        finally:
+            stop.set()
+            thread.join()
+        assert queue.stats.committed == 2  # the list, and one step
+    with Session(engine) as s:
+        new = attributions.current(s, file_id)
+        assert new is not None and (new.project_id, new.decided_at) == (pid, T + 99)
+    assert list((settings.data_dir / "commands").iterdir()) == []
 
 
 def test_the_original_context_delay_is_kept(s: Session) -> None:

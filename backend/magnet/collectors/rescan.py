@@ -18,6 +18,9 @@ there has ended. Requests are de-duplicated, and a request for a folder already
 covered by a pending wider one is dropped. The worker thread runs at Windows
 *background* priority (lower CPU and disk priority, spec §2.8).
 
+An excluded folder is not entered (``PrivacyFilter``): there is nothing to record in it,
+and it can hold more files than everything else together.
+
 What Magnet has recorded comes from a ``KnownFiles`` provider — the database in
 the engine (M1.21), an in-memory snapshot in tests.
 """
@@ -38,6 +41,7 @@ from magnet.collectors.known_folders import is_within
 from magnet.core.clock import Clock
 from magnet.core.logging import get_logger
 from magnet.core.observations import FileEventKind, FileObservation
+from magnet.privacy.redaction import PrivacyFilter
 
 log = get_logger(__name__)
 
@@ -65,16 +69,24 @@ def _key(path: str) -> str:
     return str(PureWindowsPath(path)).casefold()
 
 
-def scan_tree(folder: str, skip_dirs: Iterable[str] = DEFAULT_SKIP_DIRS) -> dict[str, FileState]:
+def _anywhere(_folder: str) -> bool:
+    return True
+
+
+def scan_tree(
+    folder: str,
+    skip_dirs: Iterable[str] = DEFAULT_SKIP_DIRS,
+    enter: Callable[[str], bool] = _anywhere,
+) -> dict[str, FileState]:
     """Every regular file under ``folder``: path -> (size, mtime_ns).
 
     Same filters as the watcher (skip-list folders, Windows' own files) plus
-    temporary download names. Does not follow symlinks or junctions. Uses
-    ``scandir`` metadata only — no file is opened.
+    temporary download names, and only folders that ``enter`` allows. Does not follow
+    symlinks or junctions. Uses ``scandir`` metadata only — no file is opened.
     """
     skip = frozenset(s.casefold() for s in skip_dirs)
     found: dict[str, FileState] = {}
-    stack = [folder]
+    stack = [folder] if enter(folder) else []
     while stack:
         current = stack.pop()
         try:
@@ -90,7 +102,7 @@ def scan_tree(folder: str, skip_dirs: Iterable[str] = DEFAULT_SKIP_DIRS) -> dict
                     # OneDrive folders are reparse points too, but not junctions: kept.
                     continue
                 if entry.is_dir(follow_symlinks=False):
-                    if entry.name.casefold() not in skip:
+                    if entry.name.casefold() not in skip and enter(entry.path):
                         stack.append(entry.path)
                     continue
                 if not entry.is_file(follow_symlinks=False):
@@ -137,6 +149,24 @@ def diff(
     return out
 
 
+def differences(
+    folder: str,
+    known: KnownFiles,
+    ts: int,
+    root: str,
+    *,
+    skip_dirs: Iterable[str] = DEFAULT_SKIP_DIRS,
+    privacy: PrivacyFilter | None = None,
+    source: str = "rescan",
+) -> list[FileObservation]:
+    """What is different on the disk from what is recorded, except for what is excluded."""
+    enter = _anywhere if privacy is None else privacy.folder_allowed
+    on_disk = scan_tree(folder, skip_dirs, enter)
+    found = diff(folder, on_disk, known.known_under(folder), ts, root, source)
+    # What was recorded before its folder was excluded is not gone, only not looked at.
+    return found if privacy is None else [o for o in found if privacy.path_allowed(o.path)]
+
+
 @dataclass(slots=True)
 class RescanStats:
     scans: int = 0
@@ -157,6 +187,7 @@ class Rescanner:
         clock: Clock,
         *,
         skip_dirs: Iterable[str] = DEFAULT_SKIP_DIRS,
+        privacy: PrivacyFilter | None = None,
         interval_s: float = 15 * 60,
     ) -> None:
         self._roots = [str(r) for r in roots]
@@ -164,6 +195,7 @@ class Rescanner:
         self._emit = emit
         self._clock = clock
         self._skip = tuple(skip_dirs)
+        self._privacy = privacy  # asked at each scan: the user can change the exclusions
         self._interval = interval_s
         self._lock = threading.Lock()
         self._pending: list[str] = []
@@ -215,9 +247,14 @@ class Rescanner:
 
     def _scan(self, folder: str) -> int:
         try:
-            on_disk = scan_tree(folder, self._skip)
-            known = self._known.known_under(folder)
-            found = diff(folder, on_disk, known, self._clock.now_ms(), self._root_of(folder))
+            found = differences(
+                folder,
+                self._known,
+                self._clock.now_ms(),
+                self._root_of(folder),
+                skip_dirs=self._skip,
+                privacy=self._privacy,
+            )
         except Exception as exc:
             self.stats.errors += 1
             self.stats.last_error = f"{type(exc).__name__}: {exc}"

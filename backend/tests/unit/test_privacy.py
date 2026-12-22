@@ -86,6 +86,13 @@ class TestPathRules:
         assert ex.path_excluded(r"c:/users/X/private/tax/2026.pdf")
         assert not ex.path_excluded(r"C:\Users\x\PrivateNotes\a.txt")  # not a sub-folder
 
+    def test_folders_are_excluded_by_folder_rules_only(self) -> None:
+        ex = rules(("path", r"C:\x\app\storage"), ("extension", ".log"))
+        assert ex.folder_excluded(r"C:\x\App\Storage")
+        assert ex.folder_excluded(r"C:\x\app\storage\logs")
+        assert not ex.folder_excluded(r"C:\x\app")  # there is more in it
+        assert not ex.folder_excluded(r"C:\x\old.log")  # a folder, whatever its name ends with
+
     def test_extension_with_or_without_dot(self) -> None:
         ex = rules(("extension", ".KDBX"), ("extension", "pem"))
         assert ex.path_excluded(r"C:\x\vault.kdbx")
@@ -150,6 +157,11 @@ class TestPrivacyFilter:
         f = PrivacyFilter(rules(("extension", ".kdbx")))
         assert f.path_allowed(r"C:\x\a.pdf")
         assert not f.path_allowed(r"C:\x\vault.kdbx")
+
+    def test_folder_allowed(self) -> None:
+        f = PrivacyFilter(rules(("path", r"C:\x\private")))
+        assert f.folder_allowed(r"C:\x")
+        assert not f.folder_allowed(r"C:\x\private\tax")
 
 
 # ------------------------------------------------------------------ end to end

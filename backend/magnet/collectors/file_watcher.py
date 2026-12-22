@@ -41,6 +41,7 @@ log = get_logger(__name__)
 DEFAULT_SKIP_DIRS = frozenset(
     {
         "node_modules",
+        "vendor",  # the same for PHP (Composer)
         ".git",
         ".venv",
         "venv",
