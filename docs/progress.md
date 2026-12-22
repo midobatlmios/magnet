@@ -4,9 +4,20 @@ One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
 **Current position:** M0, M1 and M2 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open
-**Next up:** M4.3 (query parser: types, sources, context); M4.1 and M4.2 done. M3 started (user OK, 2026-12-08): M3.1 to M3.14 done (registry, sessions, window matching, evidence, scoring, decision rule, explanations, attribution tables, learning, re-attribution, live decisions, first tuning), GATE M3 next (needs labelled files that belong to a project); the user labels files meanwhile
+**Next up:** M4.4 (query execution and filters); M4.1 to M4.3 done. M3 started (user OK, 2026-12-08): M3.1 to M3.14 done (registry, sessions, window matching, evidence, scoring, decision rule, explanations, attribution tables, learning, re-attribution, live decisions, first tuning), GATE M3 next (needs labelled files that belong to a project); the user labels files meanwhile
 
 ---
+
+### 2026-12-22 — M4.3 Query parser: types, sources, context
+- Built: `search/parser.py`. `parse(text, today)` reads a whole query, dates included: `PDFs from last week project:STM` becomes type pdf, 14 to 20 December, project STM. What is left is given as words to search; a quoted part is one entry. Rules in D41.
+- Read: types (screenshots, PDFs, images, documents, spreadsheets, presentations, archives, videos, audio files, code, design files, fonts), `downloads`, `from github.com`, `in Photoshop`, `while in VS Code`, `project:STM`, `project:"Smart Task Manager"`.
+- What a word is (spaces, brackets, quotes) moved from `dates.py` to `search/text.py`, so both parsers share it.
+- Files changed: backend/magnet/search/{parser,text,dates}.py, backend/tests/unit/test_search_parser.py, docs/*
+- Tests: 1,166 passed (123 new), ruff, mypy and import contracts clean, coverage 97 % (`search/parser.py` 100 %).
+- Gate status: GATE M4 open.
+- Known limits: nothing uses it yet. `code` is always read as a type, so `QR code` needs quotes. `documents` means Word and text files; PDFs are their own type. Only the apps of the table are known. English only.
+- For M4.4: find the project by name or alias, and say so if there is none; two filters of one kind mean "or", different kinds "and"; `github.com` includes its subdomains; store or look up the app in front at arrival; add the apps this PC has recorded to `APPS`; words under 3 characters.
+- Next: M4.4 — query execution and filters.
 
 ### 2026-12-22 — M4.2 Query parser: dates
 - Built: `search/dates.py`. `find_dates(text, today)` finds the dates in a query and gives the days each one covers, with its place in the text, so the rest can be searched as words. `Period.bounds_ms` turns the days into times on this PC. Rules in D40.

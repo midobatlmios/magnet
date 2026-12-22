@@ -27,6 +27,7 @@ from datetime import date, datetime, time, timedelta, tzinfo
 from functools import cache
 
 from magnet.core.clock import datetime_to_ms
+from magnet.search.text import WORD_END, WORD_START, any_of, inside, quoted_spans
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,31 +205,24 @@ ENGLISH = Language(
 _YEARS = range(1980, 2100)
 _YEAR = "(?P<year>[0-9]{4})"
 _ISO_DAY = (rf"{_YEAR}-(?P<month_number>[0-9]{{2}})-(?P<day>[0-9]{{2}})", calendar_day)
-_WORD_START = re.compile(r"(?<![^\s,;(])[^\s,;(]")
-_WORD_END = r"(?=[\s,;:!?)]|\.(?:\s|$)|$)"
-_QUOTED = re.compile(r'"[^"]*"')
-
-
-def _any(words: Mapping[str, int] | tuple[str, ...]) -> str:
-    return "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True))
 
 
 @cache
 def _patterns(language: Language) -> tuple[tuple[re.Pattern[str], Rule], ...]:
-    suffix = f"(?:{_any(language.day_suffixes)})?" if language.day_suffixes else ""
+    suffix = f"(?:{any_of(language.day_suffixes)})?" if language.day_suffixes else ""
     parts = {
-        "{weekday}": f"(?P<weekday>{_any(language.weekdays)})",
-        "{month}": f"(?P<month>{_any(language.months)})",
+        "{weekday}": f"(?P<weekday>{any_of(language.weekdays)})",
+        "{month}": f"(?P<month>{any_of(language.months)})",
         "{day}": f"(?P<day>[0-9]{{1,2}}){suffix}",
         "{year}": _YEAR,
     }
-    before = rf"(?:(?:{_any(language.connectors)})\s+)?" if language.connectors else ""
+    before = rf"(?:(?:{any_of(language.connectors)})\s+)?" if language.connectors else ""
     phrases = [
         (r",?\s+".join(parts.get(w, re.escape(w)) for w in phrase.split()), rule)
         for phrase, rule in language.phrases
     ]
     return tuple(
-        (re.compile(before + body + _WORD_END, re.IGNORECASE), rule)
+        (re.compile(before + body + WORD_END, re.IGNORECASE), rule)
         for body, rule in (*phrases, _ISO_DAY)
     )
 
@@ -250,12 +244,12 @@ def _values(match: re.Match[str], language: Language) -> Values | None:
 
 def find_dates(text: str, today: date, language: Language = ENGLISH) -> list[DateMatch]:
     """The dates in ``text``, in order, never overlapping."""
-    quoted = [m.span() for m in _QUOTED.finditer(text)]
+    quoted = quoted_spans(text)
     found: list[DateMatch] = []
     read_up_to = 0
-    for word in _WORD_START.finditer(text):
+    for word in WORD_START.finditer(text):
         at = word.start()
-        if at < read_up_to or any(a <= at < b for a, b in quoted):
+        if at < read_up_to or inside(at, quoted):
             continue
         matches = [
             (m, rule) for pattern, rule in _patterns(language) if (m := pattern.match(text, at))
