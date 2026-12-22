@@ -191,7 +191,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 ## M4 — Search and history, command line (spec §6, §7)
 
 - [x] **M4.1 FTS5 table + migration** — names, titles at arrival, origin domains. (+ extend `privacy/retention.py` to clear expired titles from the FTS index, D2a) → `search/index.py`, migration 0010, D39.
-- [ ] **M4.2 Query parser: dates** — table-driven.
+- [x] **M4.2 Query parser: dates** — table-driven. → `search/dates.py`, D40.
 - [ ] **M4.3 Query parser: types, sources, context** (`project:`, `in Photoshop`, `from github.com`).
 - [ ] **M4.4 Query execution + filters** — `search/query.py`.
 - [ ] **M4.5 `magnet search` CLI** — shows parsed filters.

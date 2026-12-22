@@ -4,9 +4,19 @@ One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
 **Current position:** M0, M1 and M2 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open
-**Next up:** M4.2 (query parser: dates); M4.1 done. M3 started (user OK, 2026-12-08): M3.1 to M3.14 done (registry, sessions, window matching, evidence, scoring, decision rule, explanations, attribution tables, learning, re-attribution, live decisions, first tuning), GATE M3 next (needs labelled files that belong to a project); the user labels files meanwhile
+**Next up:** M4.3 (query parser: types, sources, context); M4.1 and M4.2 done. M3 started (user OK, 2026-12-08): M3.1 to M3.14 done (registry, sessions, window matching, evidence, scoring, decision rule, explanations, attribution tables, learning, re-attribution, live decisions, first tuning), GATE M3 next (needs labelled files that belong to a project); the user labels files meanwhile
 
 ---
+
+### 2026-12-22 — M4.2 Query parser: dates
+- Built: `search/dates.py`. `find_dates(text, today)` finds the dates in a query and gives the days each one covers, with its place in the text, so the rest can be searched as words. `Period.bounds_ms` turns the days into times on this PC. Rules in D40.
+- Read: today, yesterday, this/last week, month and year, last Tuesday, last November, November 2026, in November, 12 November (2026), November 12, 2026-11-12, with `from`, `in`, `on` or `during` in front.
+- A new language is a new table: a small French one in the tests works without any change to the parser.
+- Files changed: backend/magnet/search/dates.py, backend/tests/unit/test_search_dates.py, docs/*
+- Tests: 1,043 passed (61 new), ruff, mypy and import contracts clean, coverage 97 % (`search/dates.py` 98 %).
+- Gate status: GATE M4 open.
+- Known limits: nothing uses it yet (query builder M4.4, `magnet search` M4.5). Not read: `on Monday`, `3 days ago`, `since …`, `between … and …`, `12/11/2026` (day or month first is unclear). `from last week` means that week only, not "since". English only.
+- Next: M4.3 — query parser: types, sources, context.
 
 ### 2026-12-22 — M4.1 Search index
 - Built: `file_search` (one row per file: names at arrival and now, window title at arrival, origin domains) with the FTS5 table `file_search_fts` over it (migration 0010), and `search/index.py`. Any part of a word of 3 characters or more is found, in any case, with or without accents. Rules in D39.
