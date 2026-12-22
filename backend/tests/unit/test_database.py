@@ -13,7 +13,7 @@ from magnet.core.config import load_settings
 from magnet.core.errors import DatabaseError
 from magnet.database import migrate
 from magnet.database.engine import create_db_engine
-from magnet.database.models import Base
+from magnet.database.models import Base, is_mapped
 
 
 @pytest.fixture
@@ -88,7 +88,8 @@ def test_models_match_migrations(db_path: Path) -> None:
     eng = create_db_engine(db_path)
     try:
         with eng.connect() as conn:
-            diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+            context = MigrationContext.configure(conn, opts={"include_name": is_mapped})
+            diff = compare_metadata(context, Base.metadata)
     finally:
         eng.dispose()
     assert diff == []

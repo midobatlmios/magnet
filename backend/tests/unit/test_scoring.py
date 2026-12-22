@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -110,9 +112,12 @@ def test_a_bigger_weight_never_lowers_the_score(
     evidence: list[Evidence], family: Family, a: float, b: float
 ) -> None:
     low, high = sorted((a, b))
-    lighter = AttributionSettings(**{f"weight_{family.value}": low})
-    heavier = AttributionSettings(**{f"weight_{family.value}": high})
-    assert score(evidence, heavier) >= score(evidence, lighter)
+    name = f"weight_{family.value}"
+    lighter: dict[str, Any] = {name: low}
+    heavier: dict[str, Any] = {name: high}
+    assert score(evidence, AttributionSettings(**heavier)) >= score(
+        evidence, AttributionSettings(**lighter)
+    )
 
 
 @given(items, items, weights)

@@ -128,8 +128,8 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 - [x] **M1.23 `magnet status`** — collector health report (`engine/health.py` → `status.json`, `engine/status_report.py`; exit code 3 when unhealthy).
 - [x] **M1.24 Footprint check** — CPU < 2% avg, memory < 150 MB (spec §2.8).
   Done when: measurement script and result recorded in progress.md.
-- [ ] **M1.25 Gate measurements** — during the 7-day run also report: share of new downloads with / without `HostUrl` and `ReferrerUrl` (decides M1.20b); whether reading streams / first bytes changing "Date accessed" matters (decide for M6, see progress M1.16).
-- [ ] **🚪 GATE M1** — 7 days continuous on the real machine; no file missed vs. full rescan; excluded apps never stored; clean restart recovery; CPU / memory within targets — CPU < 2 % of one core averaged over the real run (D18; record power source).
+- [x] **M1.25 Gate measurements** — during the 7-day run also report: share of new downloads with / without `HostUrl` and `ReferrerUrl` (decides M1.20b); whether reading streams / first bytes changing "Date accessed" matters (decide for M6, see progress M1.16). Result (2026-12-22): 133 of 217 new downloads (61 %) have `HostUrl`, 52 `ReferrerUrl`, 84 neither; reads do change "Date accessed" on this PC, what to do about it stays an M6 decision.
+- [x] **🚪 GATE M1** — 7 days continuous on the real machine; no file missed vs. full rescan; excluded apps never stored; clean restart recovery; CPU / memory within targets — CPU < 2 % of one core averaged over the real run (D18; record power source). **Signed off by the user, 2026-12-22.**
 
 ---
 
@@ -153,7 +153,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
   Synthetic paths and titles covering the ambiguous cases.
 - [x] **M2.6 Baseline engine** — `attribution/baseline.py`: foreground window at arrival only.
 - [x] **M2.7 CI precision guard** — fails if fixture precision drops below last accepted value.
-- [ ] **🚪 GATE M2** — ≥ 50 labelled files (counted as separate answers, D23); baseline metrics reported and saved.
+- [x] **🚪 GATE M2** — ≥ 50 labelled files (counted as separate answers, D23); baseline metrics reported and saved. **Signed off by the user, 2026-12-22.**
 
 ---
 
@@ -190,7 +190,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 
 ## M4 — Search and history, command line (spec §6, §7)
 
-- [ ] **M4.1 FTS5 table + migration** — names, titles at arrival, origin domains. (+ extend `privacy/retention.py` to clear expired titles from the FTS index, D2a)
+- [x] **M4.1 FTS5 table + migration** — names, titles at arrival, origin domains. (+ extend `privacy/retention.py` to clear expired titles from the FTS index, D2a) → `search/index.py`, migration 0010, D39.
 - [ ] **M4.2 Query parser: dates** — table-driven.
 - [ ] **M4.3 Query parser: types, sources, context** (`project:`, `in Photoshop`, `from github.com`).
 - [ ] **M4.4 Query execution + filters** — `search/query.py`.

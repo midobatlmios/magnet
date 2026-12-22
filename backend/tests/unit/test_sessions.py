@@ -26,6 +26,7 @@ from magnet.database.models import (
 )
 from magnet.database.write_queue import WriteQueue
 from magnet.engine.inputs import load_projects
+from magnet.sessions import manager
 from magnet.sessions.manager import (
     DerivedSession,
     ProjectShare,
@@ -285,6 +286,33 @@ def test_refresh_after_a_kept_session_keeps_the_window_in_front(engine: Engine) 
         assert [(r.share, r.confidence) for r in rows] == [(1.0, 0.8), (1.0, 0.8)]
 
 
+def test_idle_start_dated_before_its_run_does_not_reach_into_the_run_before(
+    engine: Engine,
+) -> None:
+    with Session(engine) as s:
+        # Evening work, a shutdown, and a new run whose user was already idle at its start.
+        log(s, [m(0, E.ENGINE_START), w(10 * S)])
+        log(s, [m(50_000 * S, E.ENGINE_START), w(50_001 * S), m(49_970 * S, E.IDLE_START)])
+        log(s, [m(50_600 * S, E.IDLE_END)])
+        refresh(s, 50_700 * S, settle_ms=SETTLE, full=True)
+        assert stored(s) == [(0, 10 * S, R.STOP), (50_600 * S, None, None)]
+
+
+def test_refresh_reads_an_idle_start_dated_before_the_last_kept_session_ended(
+    engine: Engine,
+) -> None:
+    with Session(engine) as s:
+        # The engine died at 100 s and was back at 120 s; the last input was at 90 s.
+        log(s, [m(0, E.ENGINE_START), w(100 * S), m(120 * S, E.ENGINE_START)])
+        refresh(s, 130 * S, settle_ms=5 * S)
+        log(s, [m(90 * S, E.IDLE_START), m(500 * S, E.IDLE_END)])
+        r = refresh(s, 510 * S, settle_ms=5 * S)
+        expected = [(0, 100 * S, R.STOP), (500 * S, None, None)]
+        assert r.kept == 1 and stored(s) == expected
+        refresh(s, 510 * S, settle_ms=5 * S, full=True)
+        assert stored(s) == expected
+
+
 _EVENTS = [
     E.ENGINE_START,
     E.ENGINE_STOP,
@@ -302,6 +330,8 @@ _step = st.one_of(
     st.sampled_from(["code.exe", "idea64.exe", "term.exe", "firefox.exe", "*"]).map(
         lambda p: ("w", p)
     ),
+    # idle_start: right behind an engine start it is dated this many seconds before it
+    st.integers(1, 400).map(lambda back: ("b", back)),
 )
 
 
@@ -318,6 +348,10 @@ def test_refresh_in_steps_equals_one_full_rebuild(
         if kind == "m":
             assert isinstance(x, E)
             recs.append(m(ts, x))
+        elif kind == "b":
+            assert isinstance(x, int)
+            after_start = bool(recs) and recs[-1].event is E.ENGINE_START
+            recs.append(m(max(0, i * 100 - x) * S if after_start else ts, E.IDLE_START))
         else:
             recs.append(w(ts, excluded=True) if x == "*" else w(ts, str(x)))
     with Session(engine) as s:
@@ -338,7 +372,7 @@ def test_refresh_in_steps_equals_one_full_rebuild(
         for cut in [*sorted(c for c in cuts if c < len(recs)), len(recs)]:
             log(s, recs[done:cut])
             done = cut
-            refresh(s, recs[cut - 1].ts + 50 * S, settle_ms=150 * S, resolver=res)
+            refresh(s, (cut * 100 + 50) * S, settle_ms=150 * S, resolver=res)
 
         def snapshot() -> list[tuple[object, ...]]:
             out: list[tuple[object, ...]] = []
@@ -362,7 +396,7 @@ def test_refresh_in_steps_equals_one_full_rebuild(
             return out
 
         stepwise = snapshot()
-        refresh(s, recs[-1].ts + 50 * S, settle_ms=150 * S, resolver=res, full=True)
+        refresh(s, (len(recs) * 100 + 50) * S, settle_ms=150 * S, resolver=res, full=True)
         assert stepwise == snapshot()
         s.rollback()
 
@@ -379,6 +413,25 @@ def test_job_runs_through_the_writer(engine: Engine) -> None:
     assert (result.written, result.open) == (1, False) and job.last_result is result
     with Session(engine) as s:
         assert stored(s) == [(0, 100 * S, R.LOCK)]
+
+
+def test_new_derivation_rules_rebuild_old_sessions(
+    engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with Session(engine) as s:
+        log(s, [m(0, E.ENGINE_START), w(10 * S), m(5_000 * S, E.ENGINE_START)])
+        monkeypatch.setattr(manager, "DERIVATION_VERSION", 1)
+        refresh_with_registry(s, 5_000 * S, (), settle_ms=SETTLE)
+        # What the first version stored for an evening whose next run started idle.
+        first = s.scalars(select(ActivitySessionRow).order_by(ActivitySessionRow.id)).first()
+        assert first is not None
+        first.ended_at = 4_000 * S
+        s.flush()
+        refresh_with_registry(s, 5_000 * S, (), settle_ms=SETTLE)
+        assert stored(s)[0] == (0, 4_000 * S, R.STOP)  # final: kept
+        monkeypatch.undo()
+        refresh_with_registry(s, 5_000 * S, (), settle_ms=SETTLE)
+        assert stored(s)[0] == (0, 10 * S, R.STOP)
 
 
 def code(ts: int, folder: str) -> WindowObservation:

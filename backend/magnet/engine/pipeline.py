@@ -12,7 +12,8 @@ exists now it gathers, in this order:
 
 then submits **one** write command: file record + event + origins in a single
 transaction (step 8), with the file's first decision when ``attribute`` is given
-(M3.11b, D37). A failed decision is logged and leaves the file recorded without one.
+(M3.11b, D37) and its search index row (M4.1, D39). A failed decision or index update is
+logged and leaves the file recorded without it.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ from magnet.origin.screenshot import ForegroundHistory, is_screenshot
 from magnet.origin.zone_identifier import ZoneInfo, read_zone_identifier
 from magnet.privacy.pause import PauseControl
 from magnet.privacy.redaction import PrivacyFilter
+from magnet.search import index
 
 log = get_logger(__name__)
 
@@ -62,6 +64,7 @@ class PipelineStats:
     bursts: int = 0
     errors: int = 0
     decision_errors: int = 0  # the file was recorded, its decision failed
+    index_errors: int = 0  # the file was recorded, its search index row was not updated
 
 
 class FilePipeline:
@@ -137,7 +140,9 @@ class FilePipeline:
             old_path = obs.path
 
             def move(s: Session) -> int:
-                return repo.record_moved(s, old_path, facts, source)
+                file_id = repo.record_moved(s, old_path, facts, source)
+                self._index(s, file_id)
+                return file_id
 
             return self._queue.submit(move)
 
@@ -146,11 +151,20 @@ class FilePipeline:
 
         def store(s: Session) -> int:
             file_id = repo.record_present(s, facts, kind, source)
+            self._index(s, file_id)
             if self._attribute is not None:
                 self._decide(s, file_id, self._attribute)
             return file_id
 
         return self._queue.submit(store)
+
+    def _index(self, s: Session, file_id: int) -> None:
+        try:
+            with s.begin_nested():
+                index.update(s, file_id)
+        except Exception:
+            self.stats.index_errors += 1
+            log.exception("search index update failed", extra={"file_id": file_id})
 
     def _decide(
         self, s: Session, file_id: int, attribute: Callable[[Session, int], object]

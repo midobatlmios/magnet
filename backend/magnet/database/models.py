@@ -242,6 +242,39 @@ class FileOriginRow(Base):
     __table_args__ = (UniqueConstraint("file_id", "source"),)
 
 
+# The full-text table over ``file_search`` and its own hidden tables. SQLAlchemy cannot
+# describe them, so they are left out when models and migrations are compared.
+SEARCH_FTS = "file_search_fts"
+
+
+def is_mapped(name: str | None, type_: str, _parents: object = None) -> bool:
+    """Alembic ``include_name``: everything but the full-text tables."""
+    return type_ != "table" or name is None or not name.startswith(SEARCH_FTS)
+
+
+class FileSearchRow(Base):
+    """What a file can be found by (spec §7, D39); written by ``search/index.py``.
+
+    Triggers copy every change into ``file_search_fts``. ``title_at`` is when the title
+    was seen: retention clears both together (D2a).
+    """
+
+    __tablename__ = "file_search"
+
+    file_id: Mapped[int] = mapped_column(
+        ForeignKey("files.id", ondelete="RESTRICT"), primary_key=True
+    )
+    names: Mapped[str] = mapped_column(Text)
+    title: Mapped[str | None] = mapped_column(Text)
+    title_at: Mapped[int | None] = mapped_column(Integer)
+    domains: Mapped[str] = mapped_column(Text)
+
+    __table_args__ = (
+        CheckConstraint("(title IS NULL) = (title_at IS NULL)", name="title_at"),
+        Index("ix_file_search_titled", "title_at", sqlite_where=text("title IS NOT NULL")),
+    )
+
+
 class ExcludedPatternRow(Base):
     """Privacy exclusion applied before storage (spec §10). Default rows ship enabled."""
 

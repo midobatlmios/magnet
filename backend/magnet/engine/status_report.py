@@ -198,6 +198,8 @@ def _component_detail(key: str, c: dict[str, Any]) -> str:
             cleared = f"{n('context_titles')} + {n('screenshot_titles')}"
             if c.get("decision_titles") is not None:  # older engines did not report it
                 cleared += f" + {n('decision_titles')}"
+            if c.get("search_titles") is not None:
+                cleared += f" + {n('search_titles')}"
             return f"last pass cleared {cleared} titles"
     return ""
 
@@ -208,7 +210,7 @@ def _component_checks(snap: dict[str, Any]) -> list[Check]:
         name = LABELS.get(key, key)
         detail = _component_detail(key, c)
         errors = int(c.get("errors") or 0) + int(c.get("failed") or 0)
-        errors += int(c.get("stat_errors") or 0)
+        errors += int(c.get("stat_errors") or 0) + int(c.get("index_errors") or 0)
         if c.get("alive") is False:
             checks.append(Check(name, "error", f"STOPPED | {detail}"))
         elif errors:

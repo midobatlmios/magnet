@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from sqlalchemy import Engine, create_engine, select
+from sqlalchemy import Engine, create_engine, delete, select
 from sqlalchemy.orm import Session
 
 from magnet.collectors.known_folders import KNOWN_FOLDER_IDS
@@ -33,6 +33,7 @@ from magnet.database.models import (
     FileEventType,
     FileOriginRow,
     FileRow,
+    FileSearchRow,
     OriginSource,
 )
 from magnet.database.repositories import engine_state
@@ -255,6 +256,31 @@ def test_engine_clears_titles_older_than_retention_at_start(
             select(ContextLogRow).where(ContextLogRow.event == ContextEvent.POLL)
         ).all()
         assert fresh and all(r.window_title and not r.title_redacted for r in fresh)
+
+
+def test_engine_indexes_older_and_new_files_for_search(
+    settings: Settings, home: dict[str, Path], windows: FakeWindowApi, db: Callable[[], Session]
+) -> None:
+    (home["desktop"] / "cv.pdf").write_bytes(b"%PDF-1.7 existing")
+    make_engine(settings, home, windows).start().stop()
+    with db() as s, s.begin():
+        s.execute(delete(FileSearchRow))  # as recorded before the index existed
+
+    def rows() -> dict[str, str | None]:
+        with db() as s:
+            return {r.names: r.title for r in s.scalars(select(FileSearchRow))}
+
+    engine = make_engine(settings, home, windows).start()
+    try:
+        assert wait_for(lambda: "cv.pdf" in rows())
+        (home["downloads"] / "report.pdf").write_bytes(b"%PDF-1.7 new")
+        assert wait_for(lambda: "report.pdf" in rows())
+    finally:
+        engine.stop()
+    assert rows() == {
+        "cv.pdf": None,
+        "report.pdf": "api.ts - smart-task-manager - Visual Studio Code",
+    }
 
 
 def test_restart_catches_up_and_respects_exclusions_and_pause(

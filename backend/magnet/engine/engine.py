@@ -14,8 +14,9 @@ Start order (each step relies on the ones before it):
 8. window collector (hooks M1.5 + poll M1.6) and idle detector (M1.7);
 9. timers: housekeeping (pause markers, abandoned downloads, CLI commands), heartbeat, and
    title retention (M1.22: once at start, then hourly), activity sessions (M3.5: once at
-   start, then every 5 minutes), and the health snapshot
-   in ``status.json`` read by ``magnet status`` (M1.23, every 10 s).
+   start, then every 5 minutes), files missing from the search index (M4.1: once at
+   start, then hourly), and the health snapshot in ``status.json`` read by
+   ``magnet status`` (M1.23, every 10 s).
 
 ``stop()`` runs in reverse; every step is guarded so one failing part cannot
 leave the others running or the lock held. A clean stop is recorded last.
@@ -69,6 +70,7 @@ from magnet.origin.screenshot import ForegroundHistory
 from magnet.privacy.pause import PauseControl
 from magnet.privacy.redaction import PrivacyFilter
 from magnet.privacy.retention import RETENTION_INTERVAL_S, RetentionJob
+from magnet.search.index import INDEX_INTERVAL_S, SearchIndexJob
 from magnet.sessions.manager import SESSIONS_INTERVAL_S, SessionJob
 
 log = get_logger(__name__)
@@ -212,6 +214,14 @@ class MagnetEngine:
                     p.sessions.run,
                     SESSIONS_INTERVAL_S,
                     name="magnet-sessions",
+                    run_immediately=True,
+                ).start()
+            )
+            p.threads.append(
+                PeriodicThread(
+                    SearchIndexJob(p.queue).run,
+                    INDEX_INTERVAL_S,
+                    name="magnet-search-index",
                     run_immediately=True,
                 ).start()
             )

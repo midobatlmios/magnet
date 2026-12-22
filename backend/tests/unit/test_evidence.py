@@ -98,8 +98,10 @@ def items(i: AttributionInputs, family: Family) -> list[tuple[int, float]]:
     ]
 
 
-def download(**urls: str) -> tuple[Origin, ...]:
-    return (Origin(OriginSource.ZONE_IDENTIFIER, **urls),)
+def download(
+    *, host_url: str | None = None, referrer_url: str | None = None, tab_url: str | None = None
+) -> tuple[Origin, ...]:
+    return (Origin(OriginSource.ZONE_IDENTIFIER, host_url, referrer_url, tab_url),)
 
 
 # ------------------------------------------------------------------ O

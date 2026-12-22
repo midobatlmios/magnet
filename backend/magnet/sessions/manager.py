@@ -7,6 +7,8 @@ when the first block appears:
 - ``lock`` → ``lock``; ``suspend`` → ``sleep``; ``paused`` → ``pause``;
 - ``engine_stop`` → ``stop``; an ``engine_start`` while a session is still open means
   the engine ended without a stop marker: that session ends at its last record (``stop``).
+  An ``idle_start`` dated before the start of its own run counts from that start: the
+  user was idle all along, and it must not reach into the run before.
 
 The matching ``idle_end`` / ``unlock`` / ``resume`` / ``unpaused`` / ``engine_start``
 lifts the block; when none is left a new session starts at that moment. ``switch`` (the
@@ -28,10 +30,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+from bisect import bisect_left
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from magnet.attribution import Project
@@ -98,11 +101,14 @@ def resolver_for(projects: tuple[Project, ...]) -> Resolver:
 
 
 RESOLVED_WITH_KEY = "sessions.resolved_with"
+# Raise it when the same log gives other sessions: the stored ones are then rebuilt.
+DERIVATION_VERSION = 2
 
 
 def registry_fingerprint(projects: tuple[Project, ...]) -> str:
     """Changes when the rules or anything they read in the registry change."""
-    return hashlib.sha256(repr((WindowResolver.version, projects)).encode()).hexdigest()
+    key = (DERIVATION_VERSION, WindowResolver.version, projects)
+    return hashlib.sha256(repr(key).encode()).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,7 +232,7 @@ def derive_sessions(
     resolver: Resolver = no_projects,
     start: StartState | None = None,
 ) -> list[DerivedSession]:
-    """Sessions in ``records`` (ordered by time, then by id). Pure.
+    """Sessions in ``records`` (in the order of ``_records``). Pure.
 
     An open session at the end is returned with ``ended_at=None``; its project shares
     count until ``now_ms``.
@@ -263,11 +269,38 @@ def _observation(r: ContextLogRow) -> WindowObservation:
 
 
 def _records(session: Session, since: int | None) -> Iterator[WindowObservation]:
+    """Records from ``since`` on, by time, then by id.
+
+    An ``idle_start`` is dated at the last input, which can be before the engine started.
+    It then comes right behind its own ``engine_start`` (the last one with a lower id),
+    at that time.
+    """
+    starts = select(ContextLogRow.id, ContextLogRow.ts).where(
+        ContextLogRow.event == ContextEvent.ENGINE_START
+    )
     q = select(ContextLogRow).order_by(ContextLogRow.ts, ContextLogRow.id)
     if since is not None:
-        q = q.where(ContextLogRow.ts >= since)
+        starts = starts.where(ContextLogRow.ts >= since)
+    runs = session.execute(starts.order_by(ContextLogRow.id)).all()
+    if since is not None:
+        wanted = ContextLogRow.ts >= since
+        if runs:
+            idle_later = and_(
+                ContextLogRow.id > runs[0][0], ContextLogRow.event == ContextEvent.IDLE_START
+            )
+            wanted = or_(wanted, idle_later)
+        q = q.where(wanted)
+    start_ids = [i for i, _ in runs]
+    held: dict[int, list[WindowObservation]] = {}  # engine_start id → its early idle_starts
     for row in session.scalars(q.execution_options(yield_per=2_000)):
+        if row.event is ContextEvent.IDLE_START and (n := bisect_left(start_ids, row.id)):
+            start_id, start_ts = runs[n - 1]
+            if row.ts < start_ts:
+                held.setdefault(start_id, []).append(replace(_observation(row), ts=start_ts))
+                continue
         yield _observation(row)
+        if row.event is ContextEvent.ENGINE_START:
+            yield from held.pop(row.id, ())
 
 
 def _start_state(session: Session, prev: ActivitySessionRow) -> StartState:

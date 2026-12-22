@@ -55,7 +55,7 @@ def add_project(s: Session, name: str = "Atlas") -> int:
 
 def decide(pid: int, *, title: bool = True, as_of: int = T) -> Decision:
     atlas = Project(pid, "Atlas", (r"C:\Users\sam\Desktop\atlas-web",))
-    windows = ()
+    windows: tuple[WindowObservation, ...] = ()
     if title:
         windows = (
             WindowObservation(

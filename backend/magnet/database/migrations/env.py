@@ -10,7 +10,7 @@ from __future__ import annotations
 from alembic import context
 from sqlalchemy.engine import Connection
 
-from magnet.database.models import Base
+from magnet.database.models import Base, is_mapped
 
 target_metadata = Base.metadata
 
@@ -21,6 +21,7 @@ def _run(connection: Connection) -> None:
         target_metadata=target_metadata,
         render_as_batch=True,  # SQLite cannot ALTER most things in place
         compare_type=True,
+        include_name=is_mapped,
     )
     with context.begin_transaction():
         context.run_migrations()

@@ -58,15 +58,17 @@ def _unexpected_end(binary: str) -> int | None:
 
 def parse_events(xml: str) -> list[PowerEvent]:
     """``wevtutil /f:xml`` output (one <Event> after another) → events in time order."""
-    out: list[PowerEvent] = []
-    boot: int | None = None  # 6008 is logged just after the boot it belongs to
+    timed: list[tuple[int, ET.Element]] = []
     for ev in ET.fromstring(f"<r>{xml}</r>"):  # noqa: S314 - written by Windows itself
-        eid = ev.findtext(f"{_NS}System/{_NS}EventID")
         created = ev.find(f"{_NS}System/{_NS}TimeCreated")
-        if created is None:
-            continue
-        # 7 decimals in the log; fromisoformat accepts them and drops the last
-        ts = _ms(datetime.fromisoformat(created.attrib["SystemTime"]))
+        if created is not None:
+            # 7 decimals in the log; fromisoformat accepts them and drops the last
+            timed.append((_ms(datetime.fromisoformat(created.attrib["SystemTime"])), ev))
+    out: list[PowerEvent] = []
+    # 6008 is timed just after the boot it belongs to, but its record can come before it
+    boot: int | None = None
+    for ts, ev in sorted(timed, key=lambda t: t[0]):
+        eid = ev.findtext(f"{_NS}System/{_NS}EventID")
         if eid == "7002":
             out.append(PowerEvent(ts, Kind.END))
         elif eid == "6008":
@@ -80,7 +82,7 @@ def parse_events(xml: str) -> list[PowerEvent]:
             out.append(PowerEvent(ts, Kind.WAKE if boot_type == "2" else Kind.END))
         else:
             out.append(PowerEvent(ts, Kind.SLEEP if eid in ("42", "506") else Kind.WAKE))
-    return sorted(out, key=lambda e: e.ts)
+    return out
 
 
 def read_power_events() -> list[PowerEvent]:

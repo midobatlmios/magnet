@@ -12,7 +12,9 @@ After ``title_retention_days`` (default 30) every stored window title is cleared
 - titles inside stored decisions (``attributions.candidates_json``, M3.11), aged by
   the decision's ``context_as_of``; ``has_titles`` is cleared so each row is visited once.
 
-Still to extend (D2a): the FTS index (M4): add it to ``redact_batch`` when it appears.
+- the title in the search index (``file_search.title``, M4.1), aged by when it was seen
+  (``title_at``). A trigger removes it from the full-text table in the same step, and
+  that table is set to erase what it removes (``secure-delete``, migration 0010).
 
 Cleared means gone from the file too: the connection runs with
 ``secure_delete=ON`` (freed bytes are zeroed, see ``database/engine.py``) and
@@ -39,6 +41,7 @@ from magnet.database.models import (
     ContextLogRow,
     FileOriginRow,
     FileRow,
+    FileSearchRow,
     OriginSource,
 )
 from magnet.database.write_queue import WriteQueue
@@ -63,17 +66,23 @@ class RetentionResult:
     context_titles: int = 0
     screenshot_titles: int = 0
     decision_titles: int = 0  # stored decisions that held titles
+    search_titles: int = 0
+
+    @property
+    def counts(self) -> tuple[int, ...]:
+        return (
+            self.context_titles,
+            self.screenshot_titles,
+            self.decision_titles,
+            self.search_titles,
+        )
 
     @property
     def total(self) -> int:
-        return self.context_titles + self.screenshot_titles + self.decision_titles
+        return sum(self.counts)
 
     def __add__(self, other: RetentionResult) -> RetentionResult:
-        return RetentionResult(
-            self.context_titles + other.context_titles,
-            self.screenshot_titles + other.screenshot_titles,
-            self.decision_titles + other.decision_titles,
-        )
+        return RetentionResult(*map(sum, zip(self.counts, other.counts, strict=True)))
 
 
 def _redact_context(session: Session, cutoff: int, limit: int) -> int:
@@ -150,12 +159,27 @@ def _redact_decisions(session: Session, cutoff: int, limit: int) -> int:
     return len(rows)
 
 
+def _redact_search(session: Session, cutoff: int, limit: int) -> int:
+    # Served by the partial index ix_file_search_titled.
+    ids = select(FileSearchRow.file_id).where(
+        FileSearchRow.title.is_not(None), FileSearchRow.title_at < cutoff
+    )
+    result = session.execute(
+        update(FileSearchRow)
+        .where(FileSearchRow.file_id.in_(ids.limit(limit).scalar_subquery()))
+        .values(title=None, title_at=None)
+        .execution_options(synchronize_session=False)
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]
+
+
 def redact_batch(session: Session, cutoff: int, limit: int = BATCH_SIZE) -> RetentionResult:
     """Clear up to ``limit`` expired titles of each kind. Call until ``total`` is 0."""
     return RetentionResult(
         context_titles=_redact_context(session, cutoff, limit),
         screenshot_titles=_redact_screenshots(session, cutoff, limit),
         decision_titles=_redact_decisions(session, cutoff, limit),
+        search_titles=_redact_search(session, cutoff, limit),
     )
 
 
@@ -187,7 +211,7 @@ class RetentionJob:
         while True:
             step = self._queue.call(lambda s: redact_batch(s, cutoff, self._batch))
             total += step
-            if step.context_titles < self._batch and step.screenshot_titles < self._batch:
+            if max(step.counts) < self._batch:
                 break
         if total.total and self._db is not None:
             self._truncate_wal(self._db)
@@ -197,6 +221,8 @@ class RetentionJob:
             extra={
                 "context_titles": total.context_titles,
                 "screenshot_titles": total.screenshot_titles,
+                "decision_titles": total.decision_titles,
+                "search_titles": total.search_titles,
             },
         )
         return total

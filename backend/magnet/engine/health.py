@@ -84,6 +84,7 @@ def snapshot(
             "context_titles": r.context_titles if r else None,
             "screenshot_titles": r.screenshot_titles if r else None,
             "decision_titles": r.decision_titles if r else None,
+            "search_titles": r.search_titles if r else None,
         }
     return {
         "version": SNAPSHOT_VERSION,

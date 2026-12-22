@@ -3,10 +3,55 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0 signed off by the user · M1.1–M1.19, M1.21–M1.24 done (M1.20 dropped; M1.20b deferred) · M2.0a–M2.7 done · M3.1–M3.14 and M3.11b done; GATE M3 open
-**Next up:** 2-3 more days of normal use with the D19 fixes, then GATE M1 (not signed off yet). Meanwhile M2 started (user OK, 2026-12-07): M2.0a to M2.7 done; GATE M2: 135 answers given (2026-12-13), waits for a saved baseline run and sign-off. M3 started (user OK, 2026-12-08): M3.1 to M3.14 done (registry, sessions, window matching, evidence, scoring, decision rule, explanations, attribution tables, learning, re-attribution, live decisions, first tuning), GATE M3 next (needs labelled files that belong to a project); the user labels files meanwhile
+**Current position:** M0, M1 and M2 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open
+**Next up:** M4.2 (query parser: dates); M4.1 done. M3 started (user OK, 2026-12-08): M3.1 to M3.14 done (registry, sessions, window matching, evidence, scoring, decision rule, explanations, attribution tables, learning, re-attribution, live decisions, first tuning), GATE M3 next (needs labelled files that belong to a project); the user labels files meanwhile
 
 ---
+
+### 2026-12-22 — M4.1 Search index
+- Built: `file_search` (one row per file: names at arrival and now, window title at arrival, origin domains) with the FTS5 table `file_search_fts` over it (migration 0010), and `search/index.py`. Any part of a word of 3 characters or more is found, in any case, with or without accents. Rules in D39.
+- A file's row is written with its record and updated when it is renamed. A job at engine start, then hourly, adds the files that have none.
+- **Retention (D2a) now covers the index.** FTS5 keeps removed text in the file by default; `secure-delete` erases it. Both retention tests were checked against broken copies of the code: without `secure-delete`, or with the old stop rule, they fail.
+- Fixed on the way: one retention pass could stop after 2,000 stored decisions and leave the rest for the next hour. It now goes on until every kind of title is done.
+- `magnet status` shows a fourth number for titles cleared from the index, and warns about `index_errors`.
+- Tried on a copy of the real database (deleted again): 10,533 files indexed in 4.7 s, in batches of at most 135 ms; 701 have a title, 180 a domain; the file grows from 14.0 to 15.2 MB; searches take 1 ms or less; saving a file that is already indexed costs 0.4 ms. Invented data, 100,000 files: 0.2 to 36 ms per search (the real test is M4.7).
+- Files changed: backend/magnet/search/index.py, backend/magnet/database/{models.py, migrations/env.py, migrations/versions/0010_file_search.py}, backend/magnet/privacy/retention.py, backend/magnet/engine/{pipeline,engine,health,status_report}.py, backend/tests/unit/{test_search_index,test_database}.py, backend/tests/integration/test_engine.py, docs/*
+- Tests: 982 passed (23 new), ruff, mypy and import contracts clean, coverage 97 %.
+- Gate status: GATE M4 open.
+- Known limits: **takes effect at the engine's next start** (database to 0010). Searches under 3 characters find nothing in the index (M4.4 needs another way for them). The app in front at arrival is not stored here; `in Photoshop` (M4.3) and its filter (M4.4) will need it. If the index update of a *rename* fails, the old name stays until the file changes again.
+- Next: M4.2 — query parser: dates.
+
+### 2026-12-22 — GATE M1 and GATE M2 signed off by the user
+- **GATE M1**, numbers from `scripts\gate_report.py` today:
+  - Continuous: 32 starts since 2026-11-29; no sign of the engine dying on its own since 2026-12-07 09:05 (15 days). One stop stays unexplained (2026-11-29 21:20), known at sign-off.
+  - Missed files against a full rescan: 0. Excluded apps stored: 0. Failed starts: 0.
+  - Restart recovery: after the improper shutdown of 2026-12-22 the database is intact and the startup catch-up found nothing missed.
+  - CPU 0.81 % of one core over 157.7 h (target 2 %), 78 % of it on battery; peak memory 91 MB (target 150 MB).
+- **M1.25:** 61 % of new downloads have `HostUrl` (133 of 217), 52 have `ReferrerUrl`, 84 have neither. The first census said 88 % with `HostUrl`, so M1.20b (Firefox history) is now a decision for the user. "Date accessed" does change on this PC; the decision stays in M6.
+- **GATE M2:** 206 labelled files = 135 separate answers (target 50). Baseline saved in `evaluation/runs/20261213-213438_baseline-1.json`: 9 automatic decisions, all wrong (every label is "no project").
+- Files changed: docs/roadmap.md, docs/progress.md
+- Next: M4.1. GATE M3 stays open until labelled files that belong to a project exist.
+
+### 2026-12-22 — Sessions that ran through the night; type errors fixed
+- **Bug:** a new run's first `idle_start` is dated at the last input, which can be before its own `engine_start`. Read in time order it closed the session of the run before (2026-12-09 22:03 → 07:32 the next morning), and `engine_start` then forgot that the user was idle, so later sessions of that morning were wrong too.
+- **Fix** (`sessions/manager.py` `_records`): such an `idle_start` comes right behind its own `engine_start`, at that time. The recorded rows are unchanged. `DERIVATION_VERSION` is now part of the fingerprint in `settings`, so the engine rebuilds all stored sessions **at its next start**.
+- Real log, old rules against new (read-only): only that evening and morning differ. The evening session ends at 22:55:56; three sessions on 2026-12-10 between 07:33 and 09:00 are gone or shorter (no input from 07:32:40 to 09:00:49).
+- The 5 mypy errors in test files are fixed (types only, same assertions).
+- Files changed: backend/magnet/sessions/manager.py, backend/tests/unit/test_{sessions,scoring,evidence,attributions}.py, docs/architecture.md (D30), docs/progress.md
+- Tests: 959 passed (3 new; the two on the bug itself failed before the fix; the random "steps equal a full rebuild" test now also makes early `idle_start`s), ruff, mypy and import contracts clean, coverage 97 %.
+- **Found, not fixed:** the viewer (`magnet view`) shows the last window before an unclean shutdown as in front until midnight (2026-12-09: Start menu, 22:55 → 00:00), because `engine_start` does not close a window there. App totals of such days are too high.
+
+### 2026-12-22 — GATE M1: the 6 "crashes" traced, two report bugs fixed
+- The gate report counted 6 crashes. Now **4: three deliberate restarts** (2026-11-29 14:10, 2026-12-07 08:54 and 09:05) **and one unexplained** (2026-11-29, silent between 21:20 and 21:26 while the PC stayed on; nothing in Magnet's log or Windows' logs). No sign of the engine dying on its own since 2026-12-07 09:05.
+- The other two were Windows ending the engine, miscounted by the report:
+  - 2026-12-09 22:56, a normal shutdown: the next run back-dated its first `idle_start` to 32 s before its own `engine_start`, and the report took that row as the old run still alive. `gate.runs()` now finds a run's rows by id, not by time.
+  - 2026-12-22, last sign of life 00:26, an improper shutdown of the whole PC (Kernel-Power 41, no blue screen): event 6008 had a lower record number than the boot it belongs to, so it was attached to the boot before. `parse_events()` now sorts by time first.
+- After that shutdown: database integrity check ok, startup catch-up found no missed file.
+- First lasting evaluation snapshot made (`20261222-111743`); the next one is due before 2027-01-21.
+- Files changed: backend/magnet/engine/gate.py, session_log.py, backend/tests/unit/test_session_log.py, docs/progress.md
+- Tests: 956 passed (2 new, both failed before the fix), ruff and import contracts clean, coverage 97 %. **mypy reports 5 errors in test files** (test_scoring.py, test_evidence.py, test_attributions.py); the last commit has the same 5, so `scripts\check.py` fails there with or without this change. Fixed in the entry above.
+- Found, fixed in the entry above: the same back-dated `idle_start` gives a wrong activity session: 2026-12-09 22:03 → 2026-12-10 07:32, through the night (the engine's last record that evening is 22:55). One of 32 starts is affected.
+- Gate status: GATE M1 waited for the user's sign-off, given the same day (entry above).
 
 ### 2026-12-13 — M3.14 Tune in replay (first pass)
 - The user labelled 206 files (135 separate answers): **all "no project"**, confirmed by the user ("just random stuff"). No labelled file outside a project folder belongs to a project yet.

@@ -65,23 +65,25 @@ def runs(
     power: list[PowerEvent] | None = None,
 ) -> dict[str, int]:
     """Starts and how each run ended: clean stop, ended by Windows, or a crash."""
+    # A run's rows are found by id, not time: a new run can back-date its first
+    # idle_start to before its own start, which is no sign of life of the old run.
     marks = con.execute(
-        "SELECT ts, event FROM context_log WHERE event IN ('engine_start', 'engine_stop') "
-        "ORDER BY ts, id"
+        "SELECT id, ts, event FROM context_log WHERE event IN ('engine_start', 'engine_stop') "
+        "ORDER BY id"
     ).fetchall()
     shutdowns = crashes = 0
-    for (start, a), (next_start, b) in itertools.pairwise(marks):
+    for (first_id, start, a), (next_id, next_start, b) in itertools.pairwise(marks):
         if not a == b == "engine_start":
             continue
         (last_row,) = con.execute(
-            "SELECT MAX(ts) FROM context_log WHERE ts >= ? AND ts < ?", (start, next_start)
+            "SELECT MAX(ts) FROM context_log WHERE id >= ? AND id < ?", (first_id, next_id)
         ).fetchone()
         alive = [r["ts"] for r in lines or [] if start <= r["ts"] < next_start]
         if ended_by_windows(max([last_row or start, *alive]), next_start, power or []):
             shutdowns += 1
         else:
             crashes += 1
-    events = [m[1] for m in marks]
+    events = [m[2] for m in marks]
     return {
         "starts": events.count("engine_start"),
         "clean_stops": events.count("engine_stop"),
