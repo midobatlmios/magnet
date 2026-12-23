@@ -212,13 +212,13 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 - [x] **M5.6 Accuracy page** — numbers match evaluate.py; "review a sample". → `evaluation/live.py`, `scripts/evaluate.py --live`, D47.
 - [x] **M5.7 Settings page** → `core/settings_file.py`, `engine/forget.py`, migration 0012, D48, D49.
 - [x] **M5.8 Tray** — pause/resume, pause 1 h, open Magnet, focus, status, exit. → `desktop/`, `engine/focus.py`, migration 0013, D50.
-- [ ] **🚪 GATE M5** — inbox clearable by keyboard alone; security tests pass; accuracy figures match evaluate.py.
+- [x] **🚪 GATE M5** — inbox clearable by keyboard alone; security tests pass; accuracy figures match evaluate.py. **Signed off by the user, 2026-12-23.**
 
 ---
 
 ## M6 — Reliability and release (spec §5.4, §9, §13)
 
-- [ ] **M6.1 Path reconciliation** — same-volume move/rename via file ID.
+- [x] **M6.1 Path reconciliation** — same-volume move/rename via file ID. → `engine/reconcile.py`, `files/identity.py` `path_of`, D56.
 - [ ] **M6.2 Missing-file handling + hash fallback** — SHA-256, partial hash > 512 MB, skip OneDrive placeholders.
 - [ ] **M6.3 Cross-volume "probable" matching**
 - [ ] **M6.4 Optional USN journal** — only with elevation.
@@ -227,6 +227,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 - [ ] **M6.7 Kill-during-write test**
 - [ ] **M6.8 Release build, per-user install** — ⚠ Smart App Control (D13)
   First prototype: plain `.py` files launched by the signed `pythonw.exe` (no PyInstaller `.exe`). Check it starts at login on this PC with Smart App Control on. Only if that fails: PyInstaller + code signing, or the user's choice on Smart App Control.
+  Smart App Control is off for now (user, 2026-12-23): a check made while it is off proves nothing about it. Check again with it on.
   Done when: Magnet starts at login on this PC without being blocked; install needs no admin rights.
 - [ ] **M6.9 "No user file changed" test** — hash a test folder before and after the full suite.
 - [ ] **🚪 GATE M6** — see spec §13 M6 gate.

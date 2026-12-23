@@ -14,6 +14,8 @@ then submits **one** write command: file record + event + origins in a single
 transaction (step 8), with the file's first decision when ``attribute`` is given
 (M3.11b, D37) and its search index row (M4.1, D39). A failed decision or index update is
 logged and leaves the file recorded without it.
+
+A file that is gone from its path is looked for by its ID first (``reconcile.py``, M6.1).
 """
 
 from __future__ import annotations
@@ -24,13 +26,14 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from magnet.collectors.known_folders import WatchedFolder
+from magnet.collectors.known_folders import WatchedFolder, watch_roots
 from magnet.core.logging import Sensitive, correlation, get_logger
 from magnet.core.observations import FileEventKind, FileObservation
 from magnet.database.models import FileEventSource, FileEventType, OriginSource
 from magnet.database.repositories import files as repo
 from magnet.database.write_queue import WriteQueue
-from magnet.files.identity import FileIdentity, get_identity
+from magnet.engine.reconcile import Locate, Reconciler
+from magnet.files.identity import FileIdentity, get_identity, path_of
 from magnet.files.metadata import FileMetadata, read_metadata
 from magnet.origin.exif import ExifInfo, read_exif
 from magnet.origin.screenshot import ForegroundHistory, is_screenshot
@@ -58,6 +61,7 @@ class PipelineStats:
     recorded: int = 0
     deleted: int = 0
     moved: int = 0
+    followed: int = 0  # reported as gone, but found in another place by its ID
     excluded: int = 0  # dropped by a path/extension exclusion
     paused: int = 0  # dropped while recording was paused
     vanished: int = 0  # gone before it could be read
@@ -80,6 +84,7 @@ class FilePipeline:
         metadata: Callable[[str], FileMetadata | None] = read_metadata,
         zone: Callable[[str], ZoneInfo | None] = read_zone_identifier,
         exif: Callable[[str], ExifInfo | None] = read_exif,
+        locate: Locate = path_of,
         attribute: Callable[[Session, int], object] | None = None,
     ) -> None:
         self._queue = queue
@@ -92,6 +97,9 @@ class FilePipeline:
         self._zone = zone
         self._exif = exif
         self._attribute = attribute
+        self._reconciler = Reconciler(
+            [str(f.path) for f in watch_roots(folders)], privacy, locate=locate
+        )
         self.stats = PipelineStats()
 
     def handle(self, obs: FileObservation) -> Future[object] | None:
@@ -117,9 +125,8 @@ class FilePipeline:
             if not self._privacy.path_allowed(obs.path):
                 self.stats.excluded += 1
                 return None
-            self.stats.deleted += 1
             path, ts = obs.path, obs.ts
-            return self._queue.submit(lambda s: repo.record_deleted(s, path, ts, source))
+            return self._queue.submit(lambda s: self._gone(s, path, ts, source))
 
         subject = obs.dest_path if obs.kind is FileEventKind.MOVED and obs.dest_path else obs.path
         if not self._privacy.path_allowed(subject):
@@ -157,6 +164,16 @@ class FilePipeline:
             return file_id
 
         return self._queue.submit(store)
+
+    def _gone(self, s: Session, path: str, ts: int, source: FileEventSource) -> list[int]:
+        followed = self._reconciler.gone(s, path, ts, source)
+        for file_id in followed:
+            self._index(s, file_id)
+        if followed:
+            self.stats.followed += len(followed)
+        else:
+            self.stats.deleted += 1
+        return followed
 
     def _index(self, s: Session, file_id: int) -> None:
         try:

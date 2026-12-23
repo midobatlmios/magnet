@@ -191,7 +191,8 @@ def _component_detail(key: str, c: dict[str, Any]) -> str:
             )
         case "pipeline":
             return (
-                f"{n('recorded')} recorded | {n('moved')} moved | {n('deleted')} deleted | "
+                f"{n('recorded')} recorded | {n('moved')} moved | {n('followed')} found again | "
+                f"{n('deleted')} deleted | "
                 f"{n('excluded')} excluded | {n('paused')} dropped while paused"
             )
         case "retention":

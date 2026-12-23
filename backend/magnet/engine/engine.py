@@ -71,6 +71,7 @@ from magnet.engine.decisions import LiveAttribution
 from magnet.engine.forget import forget
 from magnet.engine.inputs import attribution_settings, load_projects
 from magnet.engine.pipeline import FilePipeline
+from magnet.engine.reconcile import project_paths
 from magnet.files.stability import StabilityGate
 from magnet.origin.screenshot import ForegroundHistory
 from magnet.privacy.pause import PauseControl
@@ -105,6 +106,10 @@ class DbKnownFiles:
     def known_under(self, folder: str) -> dict[str, tuple[int, int]]:
         with Session(self._db) as s:
             return files_repo.present_under(s, folder)
+
+    def project_folders(self) -> list[str]:
+        with Session(self._db) as s:
+            return project_paths(s)
 
 
 @dataclass
@@ -312,6 +317,7 @@ class MagnetEngine:
             self.clock,
             privacy=p.privacy,
             interval_s=s.rescan_interval_s,
+            followed=known.project_folders,
         )
         p.processor = FileEventProcessor(
             roots, self._into_tracker, self.clock, request_rescan=p.rescanner.request

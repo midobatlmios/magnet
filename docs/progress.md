@@ -3,17 +3,30 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0, M1, M2 and M4 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done; GATE M5 waits for the user
-**Next up:** GATE M5 (user), then M6.1 (path reconciliation). GATE M3 still needs files with a known project: answers in the inbox now count for it
+**Current position:** M0, M1, M2, M4 and M5 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1 done
+**Next up:** M6.2 (missing files and hash fallback). GATE M3 still needs files with a known project: answers in the inbox now count for it
 
 ---
+
+### 2026-12-23 — GATE M5 signed off; M6.1 Path reconciliation
+- **GATE M5 signed off by the user.**
+- Built: a file that is gone from its path is looked for by its ID before it is marked missing. If it is in a watched folder or in the folder of a registered project, that is a move: the record keeps its history, its project and the answers given. Rules in D56.
+- New with it: a file moved into a project folder that is not watched is followed (before, it counted as gone). After each full rescan (15 minutes) Magnet checks whether such files are still there.
+- **Fixed on the way:** when a file was renamed over another one, the report about the replaced file marked the renamed one as missing, and the replaced one stayed "present". Now it is the other way round.
+- `magnet status` counts these files as "found again".
+- Files changed: backend/magnet/engine/{reconcile,pipeline,engine,status_report}.py, backend/magnet/files/identity.py, backend/magnet/collectors/rescan.py, backend/magnet/database/repositories/files.py, tests, docs/*
+- Tests: **1,510 passed** (26 new), ruff, mypy and import contracts clean, coverage 95 %, core modules 97 %. With real files: moved to a project folder while Magnet runs and while it is off, renamed and moved at once, folder of origin deleted, names with accents and Japanese.
+- Gate status: GATE M3 open. For GATE M6: "same-volume moves and renames are recovered in tests" is met.
+- Known limits: nothing is found on FAT or exFAT (USB sticks). A whole folder that is moved out or deleted is only noticed at the next rescan (up to 15 minutes). In a project folder that is not watched, changes to a file are not recorded, only that it has left. Files marked missing before this version are not looked for again (M6.2). Not running on the real data yet: Magnet needs a restart.
+- Smart App Control is off for now (user): noted at M6.8, which must be checked with it on.
+- Next: M6.2 — missing files and hash fallback.
 
 ### 2026-12-23 — Pictures and PDFs are shown, not only named (asked for by the user)
 - Built: the current row of the inbox shows its picture or PDF, and a group shows all of its files. `V` or a click opens it over the whole window: arrows for the next one in the group, a click for the real size, Esc to close. A single file can be answered from there with the usual keys. The file's page and the accuracy check show it too. Safety rules in D55.
 - Files changed: backend/magnet/files/{preview,metadata}.py, backend/magnet/api/{security,web}.py, backend/magnet/api/routes/files.py, templates, magnet.js, magnet.css, tests/unit/test_preview.py, docs/*
 - Tests: **1,484 passed** (12 new), ruff, mypy and import contracts clean, coverage 95 %, core modules 97 %. Tried in a browser with invented pictures and a PDF of 3 pages.
 - Gate status: unchanged; GATE M5 waits for the user.
-- Known limits: HEIC and TIFF pictures, videos and Office files are not shown. After a click into a PDF the keys belong to the PDF: click the page again. Not running on the real data yet: Magnet needs a restart.
+- Known limits: HEIC and TIFF pictures, videos and Office files are not shown. After a click into a PDF the keys belong to the PDF: click the page again. Running on the real data since 2026-12-23 (user OK): clean stop after 1.7 s, up again after 15 s, healthy.
 - Next: GATE M5 (user), M6.1.
 
 ### 2026-12-23 — Everyday folder names are no hint any more (found through a question of the user)

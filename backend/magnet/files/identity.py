@@ -15,6 +15,12 @@ delete) and ``FILE_FLAG_BACKUP_SEMANTICS``, and closed immediately: Magnet can
 never block a save, rename or delete (spec §2.4). Attribute-only access also does
 not download OneDrive online-only files.
 
+The way back, from an identity to where the file is now (``path_of``, M6.1), asks
+Windows to open the file by its ID (``OpenFileById``): no folder is searched and no
+administrator rights are needed. It works on NTFS and ReFS. USB sticks with FAT or exFAT
+cannot open by ID, so nothing is found there. NTFS puts a use counter in the ID, so the
+ID of a deleted file does not lead to the next file in its place.
+
 Storage: SQLite integers are signed 64-bit, so ``volume_serial_for_db`` maps the
 unsigned serial into that range and ``volume_serial_from_db`` maps it back.
 """
@@ -23,7 +29,7 @@ from __future__ import annotations
 
 import sys
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Literal
 
 from magnet.core.logging import get_logger
@@ -112,6 +118,33 @@ if sys.platform == "win32":
         ctypes.POINTER(_BY_HANDLE_FILE_INFORMATION),
     ]
     _k32.GetFileInformationByHandle.restype = wintypes.BOOL
+
+    class _FILE_ID_DESCRIPTOR(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("Type", ctypes.c_int),
+            ("ExtendedFileId", ctypes.c_ubyte * 16),
+        ]
+
+    EXTENDED_FILE_ID_TYPE = 2
+    MAX_LONG_PATH = 32_768
+
+    _k32.OpenFileById.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(_FILE_ID_DESCRIPTOR),
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+    ]
+    _k32.OpenFileById.restype = wintypes.HANDLE
+    _k32.GetFinalPathNameByHandleW.argtypes = [
+        wintypes.HANDLE,
+        wintypes.LPWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+    ]
+    _k32.GetFinalPathNameByHandleW.restype = wintypes.DWORD
     _k32.CloseHandle.argtypes = [wintypes.HANDLE]
     _k32.CloseHandle.restype = wintypes.BOOL
 
@@ -158,6 +191,66 @@ if sys.platform == "win32":
         finally:
             close_handle(handle)  # immediately: never hold a file open
 
+    def _path_from_handle(handle: int) -> str | None:
+        buffer = ctypes.create_unicode_buffer(MAX_LONG_PATH)
+        length = _k32.GetFinalPathNameByHandleW(handle, buffer, MAX_LONG_PATH, 0)
+        if not 0 < length < MAX_LONG_PATH:
+            return None  # e.g. a volume without a drive letter
+        path = buffer.value
+        if path.startswith("\\\\?\\UNC\\"):
+            return "\\\\" + path[8:]
+        return path.removeprefix("\\\\?\\")
+
+    def real_path(path: str) -> str | None:
+        """``path`` as Windows itself writes it (junctions and short names resolved)."""
+        handle = open_for_identity(path)
+        if handle is None:
+            return None
+        try:
+            return _path_from_handle(handle)
+        finally:
+            close_handle(handle)
+
+    def path_of(volume_serial: int, file_id: bytes, near: str) -> str | None:
+        """Where the file with this identity is now, or None (never raises).
+
+        ``volume_serial`` is unsigned. ``near`` is a path on the same volume, for example
+        where the file was: it does not have to exist any more.
+        """
+        hint = None
+        for place in (PureWindowsPath(near), *PureWindowsPath(near).parents):
+            hint = open_for_identity(str(place))
+            if hint is not None:
+                break
+        if hint is None:
+            return None
+        try:
+            wanted = _FILE_ID_DESCRIPTOR(
+                ctypes.sizeof(_FILE_ID_DESCRIPTOR),
+                EXTENDED_FILE_ID_TYPE,
+                (ctypes.c_ubyte * 16)(*file_id),
+            )
+            handle = _k32.OpenFileById(
+                hint,
+                ctypes.byref(wanted),
+                FILE_READ_ATTRIBUTES,
+                FILE_SHARE_ALL,
+                None,
+                FILE_FLAG_BACKUP_SEMANTICS,
+            )
+        finally:
+            close_handle(hint)
+        if not handle or handle == INVALID_HANDLE_VALUE:
+            return None
+        try:
+            # The same ID on another volume is another file.
+            found = _identity_from_handle(handle, prefer_file_id_info=True)
+            if found is None or (found.volume_serial, found.file_id) != (volume_serial, file_id):
+                return None
+            return _path_from_handle(handle)
+        finally:
+            close_handle(handle)
+
 else:  # pragma: no cover - other OSes only matter for running tests
 
     def get_identity(path: str, *, prefer_file_id_info: bool = True) -> FileIdentity | None:
@@ -166,3 +259,9 @@ else:  # pragma: no cover - other OSes only matter for running tests
         except OSError:
             return None
         return FileIdentity(st.st_dev % _U64, _widen(st.st_ino % _U64), "stat")
+
+    def real_path(path: str) -> str | None:
+        return None
+
+    def path_of(volume_serial: int, file_id: bytes, near: str) -> str | None:
+        return None

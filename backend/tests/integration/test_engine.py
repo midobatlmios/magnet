@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from sqlalchemy import Engine, create_engine, delete, select
+from sqlalchemy import Engine, create_engine, delete, func, select
 from sqlalchemy.orm import Session
 
 from magnet.cli import main
@@ -38,6 +38,8 @@ from magnet.database.models import (
     FileSearchRow,
     FileStatus,
     OriginSource,
+    ProjectPathRow,
+    ProjectRow,
 )
 from magnet.database.repositories import engine_state
 from magnet.engine.engine import MagnetEngine
@@ -323,6 +325,71 @@ def test_files_that_are_gone_are_found_with_their_last_path(
     for path in (first, later):
         assert f"  last seen {path}  (not there any more)\n" in out
     assert searched("atlas", "--status", "present").endswith("No files found.\n")
+
+
+@pytest.mark.windows
+def test_a_moved_file_keeps_its_record(
+    settings: Settings, home: dict[str, Path], windows: FakeWindowApi, db: Callable[[], Session]
+) -> None:
+    """M6.1: into a project folder that is not watched, while Magnet runs and while it is off."""
+    project = home["desktop"].parent / "work" / "atlas"
+    project.mkdir(parents=True)
+    names = ("live.txt", "off.txt", "renamed-off.txt")
+
+    def place(name: str) -> tuple[str, FileStatus] | None:
+        row = file_row(db, name)
+        return None if row is None else (row.current_path, row.status)
+
+    engine = make_engine(settings, home, windows).start()
+    try:
+        with db() as s, s.begin():
+            row = ProjectRow(name="Atlas", created_at=1, updated_at=1)
+            s.add(row)
+            s.flush()
+            s.add(ProjectPathRow(project_id=row.id, path=str(project)))
+        for name in names:
+            (home["downloads"] / name).write_text(name, encoding="utf-8")
+        assert wait_for(lambda: all(place(n) is not None for n in names))
+        (home["downloads"] / "live.txt").rename(project / "live.txt")
+        there = (str(project / "live.txt"), FileStatus.PRESENT)
+        assert wait_for(lambda: place("live.txt") == there)
+        assert engine.parts.pipeline is not None and engine.parts.pipeline.stats.followed == 1
+    finally:
+        engine.stop()
+
+    (home["downloads"] / "off.txt").rename(project / "off.txt")
+    (home["downloads"] / "renamed-off.txt").rename(home["desktop"] / "Études.txt")
+    engine = make_engine(settings, home, windows).start()
+    try:
+        assert wait_for(lambda: place("off.txt") == (str(project / "off.txt"), FileStatus.PRESENT))
+        new = (str(home["desktop"] / "Études.txt"), FileStatus.PRESENT)
+        assert wait_for(lambda: place("renamed-off.txt") == new)
+        (project / "live.txt").unlink()
+        assert engine.parts.rescanner is not None
+        assert engine.parts.rescanner.check_followed() == 1
+        assert wait_for(lambda: place("live.txt") == (there[0], FileStatus.MISSING))
+    finally:
+        engine.stop()
+
+    with db() as s:
+        assert s.scalars(select(func.count()).select_from(FileRow)).one() == len(names)
+        kinds = {
+            f.original_name: [
+                e.event_type
+                for e in s.scalars(
+                    select(FileEventRow)
+                    .where(FileEventRow.file_id == f.id)
+                    .order_by(FileEventRow.id)
+                )
+            ]
+            for f in s.scalars(select(FileRow))
+        }
+    created, moved = FileEventType.CREATED, FileEventType.MOVED
+    assert kinds == {
+        "live.txt": [created, moved, FileEventType.DELETED],
+        "off.txt": [created, moved],
+        "renamed-off.txt": [created, moved],
+    }
 
 
 def test_restart_catches_up_and_respects_exclusions_and_pause(

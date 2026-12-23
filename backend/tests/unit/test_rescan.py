@@ -307,3 +307,64 @@ def test_a_folder_that_is_skipped_now_is_not_reported_as_gone(tmp_path: Path) ->
     )
     found = differences(root, old, 1, root)
     assert [(o.kind.value, Path(o.path).name) for o in found] == [("deleted", "gone.txt")]
+
+
+# ------------------------------------------------------------------ outside the watched folders
+
+
+def test_files_followed_into_a_project_folder_are_checked(root: Path, tmp_path: Path) -> None:
+    """Nobody watches that folder, so only this check notices that a file has left it."""
+    project = tmp_path / "work" / "atlas"
+    stays, leaves = write(project / "stays.pdf"), write(project / "leaves.pdf")
+    private = write(project / "private" / "x.pdf")
+    watched = write(root / "site" / "page.html")
+    known = snapshot(tmp_path)
+    for path in (leaves, private, watched):
+        path.unlink()
+    out: list[FileObservation] = []
+    rescanner = Rescanner(
+        [root],
+        known,
+        out.append,
+        FakeClock(T0),
+        privacy=PrivacyFilter(
+            ExclusionSet.from_rules([ExclusionRule(PATH, str(project / "private"))])
+        ),
+        # One project above the watched folder, one in it, one on a drive that is not there
+        followed=lambda: [str(tmp_path), str(project), str(root / "site"), r"?:\atlas"],
+    )
+    assert rescanner.check_followed() == 1
+    assert out == [FileObservation(T0, D, str(leaves), str(project), source="rescan")]
+    assert stays.exists() and rescanner.stats.found == 1
+
+
+def test_a_failing_check_of_followed_files_is_reported(root: Path) -> None:
+    def broken() -> list[str]:
+        raise RuntimeError("database is closed")
+
+    rescanner = Rescanner(
+        [root], SnapshotKnownFiles(), lambda _o: None, FakeClock(T0), followed=broken
+    )
+    assert rescanner.check_followed() == 0
+    assert rescanner.stats.last_error == "RuntimeError: database is closed"
+
+
+def test_a_full_rescan_also_checks_followed_files(root: Path, tmp_path: Path) -> None:
+    gone = tmp_path / "work" / "gone.pdf"
+    known = SnapshotKnownFiles({str(gone): (1, 1)})
+    out: list[FileObservation] = []
+    rescanner = Rescanner(
+        [root],
+        known,
+        out.append,
+        SystemClock(),
+        interval_s=0.05,
+        followed=lambda: [str(gone.parent)],
+    ).start()
+    try:
+        end = time.monotonic() + 10
+        while not out and time.monotonic() < end:
+            time.sleep(0.02)
+    finally:
+        rescanner.stop()
+    assert out and out[0].path == str(gone)

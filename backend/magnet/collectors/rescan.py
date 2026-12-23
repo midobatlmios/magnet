@@ -21,6 +21,10 @@ covered by a pending wider one is dropped. The worker thread runs at Windows
 An excluded folder is not entered (``PrivacyFilter``): there is nothing to record in it,
 and it can hold more files than everything else together.
 
+A file that was moved into a project folder that is not watched is still followed (M6.1),
+but nobody reports what happens to it there. ``check_followed`` looks after each full
+rescan whether those files are still in their place.
+
 What Magnet has recorded comes from a ``KnownFiles`` provider — the database in
 the engine (M1.21), an in-memory snapshot in tests.
 """
@@ -67,6 +71,17 @@ class SnapshotKnownFiles:
 
 def _key(path: str) -> str:
     return str(PureWindowsPath(path)).casefold()
+
+
+def _is_gone(path: str) -> bool:
+    """False if Windows does not say: no access is not the same as no file."""
+    try:
+        Path(path).lstat()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
 
 
 def _anywhere(_folder: str) -> bool:
@@ -196,6 +211,7 @@ class Rescanner:
         skip_dirs: Iterable[str] = DEFAULT_SKIP_DIRS,
         privacy: PrivacyFilter | None = None,
         interval_s: float = 15 * 60,
+        followed: Callable[[], Iterable[str]] = tuple,
     ) -> None:
         self._roots = [str(r) for r in roots]
         self._known = known
@@ -204,6 +220,7 @@ class Rescanner:
         self._skip = tuple(skip_dirs)
         self._privacy = privacy  # asked at each scan: the user can change the exclusions
         self._interval = interval_s
+        self._followed = followed  # folders of files to check on; may hold watched ones
         self._lock = threading.Lock()
         self._pending: list[str] = []
         self._wake = threading.Event()
@@ -268,6 +285,10 @@ class Rescanner:
             log.exception("rescan failed")
             return 0
         self.stats.scans += 1
+        self._report(found)
+        return len(found)
+
+    def _report(self, found: list[FileObservation]) -> None:
         self.stats.found += len(found)
         if found:
             log.info("rescan found missed changes", extra={"count": len(found)})
@@ -277,7 +298,37 @@ class Rescanner:
             except Exception as exc:
                 self.stats.errors += 1
                 self.stats.last_error = f"emit failed: {type(exc).__name__}: {exc}"
+
+    def check_followed(self) -> int:
+        """Report files that are gone from project folders that are not watched."""
+        try:
+            found = self._gone_from_followed()
+        except Exception as exc:
+            self.stats.errors += 1
+            self.stats.last_error = f"{type(exc).__name__}: {exc}"
+            log.exception("checking files outside the watched folders failed")
+            return 0
+        self._report(found)
         return len(found)
+
+    def _gone_from_followed(self) -> list[FileObservation]:
+        ts = self._clock.now_ms()
+        gone: dict[str, FileObservation] = {}
+        for folder in self._followed():
+            if any(is_within(folder, root) for root in self._roots):
+                continue  # the rescan has looked there
+            if not Path(Path(folder).anchor).exists():
+                continue  # the drive is not connected: nothing is known about its files
+            for path in self._known.known_under(folder):
+                if any(is_within(path, root) for root in self._roots):
+                    continue
+                if self._privacy is not None and not self._privacy.path_allowed(path):
+                    continue
+                if _is_gone(path):
+                    gone[_key(path)] = FileObservation(
+                        ts, FileEventKind.DELETED, path, folder, source="rescan"
+                    )
+        return list(gone.values())
 
     # ------------------------------------------------------------ thread
 
@@ -304,10 +355,13 @@ class Rescanner:
             self._wake.clear()
             if self._stop.is_set():
                 return
-            if self._clock.now_ms() >= next_full:
+            full = self._clock.now_ms() >= next_full
+            if full:
                 self.request_all()
                 next_full = self._clock.now_ms() + int(self._interval * 1000)
             self.run_pending()
+            if full:
+                self.check_followed()
 
 
 def _background_priority() -> bool:

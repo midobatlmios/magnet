@@ -4,7 +4,7 @@ Every function here runs inside a write-queue command (one transaction). Rules:
 
 - A file is found by **identity first** (volume serial + file ID), then by its
   path. Identity lets a file moved or renamed while Magnet wasn't looking keep
-  its record and history (full reconciliation is M6.1).
+  its record and history. A path that is gone is followed by ``engine/reconcile.py``.
 - Paths are matched through ``path_key`` (Python ``casefold``), because SQLite's
   ``lower()`` only folds ASCII and Windows paths are case-insensitive.
 - Records are never deleted (spec §5.4): a deleted file becomes ``missing``.
@@ -82,11 +82,9 @@ def _by_identity(session: Session, serial: int | None, file_id: bytes | None) ->
     ).first()
 
 
-def _by_path(session: Session, path: str, *, present_only: bool = False) -> FileRow | None:
+def _by_path(session: Session, path: str) -> FileRow | None:
     """Best record at this path: present ones first, then the most recently seen."""
     query = select(FileRow).where(FileRow.path_key == path_key(path))
-    if present_only:
-        query = query.where(FileRow.status == FileStatus.PRESENT)
     return session.scalars(
         query.order_by(FileRow.status != FileStatus.PRESENT, FileRow.last_seen_at.desc())
     ).first()
@@ -292,16 +290,36 @@ def record_moved(session: Session, old_path: str, facts: FileFacts, source: File
     return row.id
 
 
-def record_deleted(session: Session, path: str, ts: int, source: FileEventSource) -> int | None:
-    """Mark the present record at ``path`` missing (never delete it). None if unknown."""
-    row = _by_path(session, path, present_only=True)
-    if row is None:
-        return None
+def present_at(session: Session, path: str) -> list[FileRow]:
+    """Every record present at ``path``, the newest first.
+
+    More than one after a file was renamed over another: the replaced one is only
+    reported as gone afterwards.
+    """
+    return list(
+        session.scalars(
+            select(FileRow)
+            .where(FileRow.path_key == path_key(path), FileRow.status == FileStatus.PRESENT)
+            .order_by(FileRow.last_seen_at.desc(), FileRow.id.desc())
+        )
+    )
+
+
+def mark_missing(session: Session, row: FileRow, ts: int, source: FileEventSource) -> None:
+    """The file is gone from its last path. Its record stays (spec §5.4)."""
     row.status = FileStatus.MISSING
     row.last_seen_at = max(row.last_seen_at, ts)
     session.flush()
-    _event(session, row.id, FileEventType.DELETED, ts, source, old_path=path)
-    return row.id
+    _event(session, row.id, FileEventType.DELETED, ts, source, old_path=row.current_path)
+
+
+def record_deleted(session: Session, path: str, ts: int, source: FileEventSource) -> int | None:
+    """Mark the present record at ``path`` missing (never delete it). None if unknown."""
+    rows = present_at(session, path)
+    if not rows:
+        return None
+    mark_missing(session, rows[0], ts, source)
+    return rows[0].id
 
 
 def refresh_in_project_path(session: Session) -> int:
