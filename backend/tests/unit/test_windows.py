@@ -175,3 +175,33 @@ def test_strongest_match_per_project() -> None:
     title = r"atlas-web [C:\Users\sam\Desktop\atlas-web]" + " \u2013 main.py"
     m = RESOLVER.resolve(win("pycharm64.exe", title))
     assert len(m) == 1 and m[0].strength == IDE_FOLDER and m[0].matched == "atlas-web"
+
+
+def test_the_name_of_a_place_in_a_title_says_nothing() -> None:
+    """ "Personal" is in the title of every Edge window; what the user typed still counts."""
+    place = Project(
+        9, "Personal", (r"C:\Users\sam\Holiday",), (Alias(AliasKind.NAME, "Lisbon"),), place=True
+    )
+    resolver = WindowResolver((place,))
+    for title in ("News - Personal - Edge", "Holiday plans - Notes"):
+        assert resolver.resolve(win("app.exe", title)) == ()
+    assert resolver.resolve(win("code.exe", "a.py - Personal - Visual Studio Code")) == ()
+    for title in ("Lisbon map", r"C:\Users\sam\Holiday\map.png"):
+        assert [m.project_id for m in resolver.resolve(win("app.exe", title))] == [9]
+
+
+def test_an_everyday_folder_name_is_not_looked_for_as_a_word() -> None:
+    path = r"C:\Users\sam\Desktop\Project"
+    resolver = WindowResolver((Project(1, "Harbor site", (path,)),))
+    for process in ("firefox.exe", "notes.exe"):
+        assert resolver.resolve(win(process, "How to start a project")) == ()
+    for process, title in (
+        ("code.exe", "page.tsx - project - Visual Studio Code"),
+        ("explorer.exe", "Project - File Explorer"),
+        ("notes.exe", path + r"\plan.md"),
+        ("notes.exe", "Harbor site"),
+    ):
+        assert [m.project_id for m in resolver.resolve(win(process, title))] == [1], title
+    # Typed by the user as another name, the same word counts.
+    typed = Project(1, "Harbor site", (path,), (Alias(AliasKind.NAME, "project"),))
+    assert WindowResolver((typed,)).resolve(win("notes.exe", "My project"))

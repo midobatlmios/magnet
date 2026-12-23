@@ -12,6 +12,9 @@ One rule per kind of app, each with a starting strength (tuned in replay, M3.14)
   or alias as whole words 0.40.
 - Other apps: the same whole words, from a document name, 0.30.
 
+A folder called ``project`` or ``app`` is not looked for as a word: titles are full of
+those. An IDE or File Explorer that shows exactly this folder still counts.
+
 Only what the title says counts: a terminal shows a path only if its prompt or profile
 puts it in the title, and the process's working directory is not recorded. Several
 projects can match the same window; ``resolve`` returns all of them and the caller decides
@@ -29,7 +32,7 @@ from pathlib import PureWindowsPath
 from magnet.attribution.types import Project
 from magnet.core.observations import AliasKind, WindowObservation
 
-VERSION = "windows-2"
+VERSION = "windows-3"
 
 IDE_FOLDER = 0.85
 IDE_NAME = 0.75
@@ -40,6 +43,45 @@ BROWSER_NAME = 0.30  # M3.14: browsing a site is not working on it (was 0.40)
 DOCUMENT_NAME = 0.30
 
 _MIN_NAME = 3  # shorter names match too much by chance
+# Folder names that say nothing about which project it is. Names the user typed always count.
+_EVERYDAY = frozenset(
+    [
+        "api",
+        "app",
+        "application",
+        "apps",
+        "backend",
+        "client",
+        "code",
+        "demo",
+        "dev",
+        "doc",
+        "docs",
+        "documents",
+        "files",
+        "folder",
+        "frontend",
+        "home",
+        "main",
+        "new",
+        "perso",
+        "personal",
+        "project",
+        "projects",
+        "projet",
+        "projets",
+        "repo",
+        "server",
+        "site",
+        "src",
+        "test",
+        "tests",
+        "web",
+        "website",
+        "work",
+        "workspace",
+    ]
+)
 
 _VSCODE = {"code.exe", "code - insiders.exe", "vscodium.exe", "cursor.exe", "windsurf.exe"}
 _VSCODE_SUFFIX = re.compile(
@@ -111,7 +153,8 @@ def _words(name: str) -> re.Pattern[str]:
 class _Entry:
     project_id: int
     folders: tuple[tuple[str, str], ...]  # (key, as registered) of each folder's name
-    names: tuple[tuple[str, str], ...]  # project name and name aliases
+    names: tuple[tuple[str, str], ...]  # project name and name aliases (a place: aliases only)
+    words: tuple[str, ...]  # what to look for in any title (a place: aliases only)
     paths: tuple[str, ...]  # folder keys, for "inside this folder"
     repositories: tuple[str, ...]  # owner/repo keys from URL aliases
 
@@ -124,7 +167,10 @@ def _entry(p: Project) -> _Entry:
     )
     names = tuple(
         (_key(n), n)
-        for n in (p.name, *(a.value for a in p.aliases if a.kind in _NAME_ALIASES))
+        for n in (
+            *(() if p.place else (p.name,)),
+            *(a.value for a in p.aliases if a.kind in _NAME_ALIASES),
+        )
         if len(n.strip()) >= _MIN_NAME
     )
     repos = tuple(
@@ -132,7 +178,11 @@ def _entry(p: Project) -> _Entry:
         for a in p.aliases
         if a.kind is AliasKind.REMOTE_URL and (m := _REPO_URL.match(a.value.strip()))
     )
-    return _Entry(p.id, folders, names, tuple(_key(x).rstrip("\\") for x in p.paths), repos)
+    words = tuple(
+        n
+        for _nk, n in (*names, *(() if p.place else (f for f in folders if f[0] not in _EVERYDAY)))
+    )
+    return _Entry(p.id, folders, names, words, tuple(_key(x).rstrip("\\") for x in p.paths), repos)
 
 
 def _clean(part: str) -> str:
@@ -247,7 +297,7 @@ class WindowResolver:
         k = _key(_PATH.sub(" ", title))
         out: list[WindowMatch] = []
         for e in self._entries:
-            for _nk, n in (*e.names, *e.folders):
+            for n in e.words:
                 if _words(n).search(k):
                     out.append(WindowMatch(e.project_id, strength, rule, n))
                     break

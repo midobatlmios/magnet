@@ -54,6 +54,8 @@ DEFAULT_SKIP_DIRS = frozenset(
         "obj",
         ".idea",
         ".vscode",
+        "test-results",  # what a Playwright run leaves: thousands of files, gone at the next run
+        "playwright-report",
     }
 )
 # Files Windows and Explorer maintain on their own; never the user's work.

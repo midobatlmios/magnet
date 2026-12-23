@@ -231,3 +231,20 @@ def test_load_facts_on_an_old_database(engine: Engine) -> None:
         conn.exec_driver_sql("DROP TABLE reviews")
     with Session(engine) as s:
         assert load_facts(s) == []
+
+
+# ------------------------------------------------------------------ groups and places
+
+
+def test_files_answered_together_are_one_answer() -> None:
+    together = [fact(n, 5, 7, tokens={"whatsapp"}) for n in range(40)]
+    assert found(together) == {(LearnedKind.TOKEN, "whatsapp", 7, 1, 0)}
+    # One later answer against it takes the hint away again.
+    assert found([*together, fact(99, 6, None, tokens={"whatsapp"})]) == set()
+
+
+def test_words_written_by_programs_teach_nothing() -> None:
+    names = {"screenshot", "capture", "écran", "image", "img", "photo"}
+    assert found([fact(1, 1, 7, tokens=names | {"lesson"})]) == {
+        (LearnedKind.TOKEN, "lesson", 7, 1, 0)
+    }

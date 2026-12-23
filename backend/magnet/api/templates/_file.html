@@ -10,11 +10,11 @@
   {% if file.status.value != "present" %} <span class="warn small">not there any more</span>{% endif %}
 {%- endmacro %}
 
-{% macro opening(file, csrf) %}
+{% macro opening(file, csrf, open="Open") %}
 <form class="inline" method="post" action="/files/{{ file.public_id }}/open">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   {% if file.status.value == "present" %}
-  <button data-key="o"><kbd>O</kbd> Open</button>
+  <button data-key="o"><kbd>O</kbd> {{ open }}</button>
   <button class="plain" formaction="/files/{{ file.public_id }}/folder">Show in its folder</button>
   {% else %}
   <button formaction="/files/{{ file.public_id }}/folder" data-key="o"><kbd>O</kbd> Open its last folder</button>
@@ -26,7 +26,7 @@
 
 {# One file of a list that is answered with the keys. #}
 {% macro item(item, csrf, action, select=true, gone_too=false) %}
-  <li class="item{{ "" if select else " single" }}" data-file="{{ item.file.public_id }}" data-kind="{{ "guess" if item.file.outcome.value == "unsure" else "other" }}" tabindex="-1">
+  <li class="item{{ "" if select else " single" }}" data-file="{{ item.file.public_id }}" data-files="1" data-guess="{{ 1 if item.file.outcome.value == "unsure" else 0 }}" tabindex="-1">
     {% if select %}<input type="checkbox" form="bulk" name="file" value="{{ item.file.public_id }}" aria-label="Select {{ item.file.name }}">{% endif %}
     <div>
       <div><a class="name" href="/files/{{ item.file.public_id }}">{{ item.file.name }}</a>{{ gone(item.file) }}</div>
@@ -41,6 +41,30 @@
           {{ answers(item.choices) }}
         </form>
         {{ opening(item.file, csrf) }}
+      </div>
+    </div>
+  </li>
+{% endmacro %}
+
+{# Several files with one answer. Each can be taken out of it with its box. #}
+{% macro group(group, csrf, select=true, gone_too=false) %}
+  {% set first = group["items"][0].file %}{% set last = group["items"][-1].file %}{% set n = group["items"]|length %}{% set id = "g" ~ first.public_id %}
+  <li class="item{{ "" if select else " single" }}" data-files="{{ n }}" data-guess="{{ group.unsure }}" tabindex="-1">
+    {% if select %}<input type="checkbox" form="bulk" name="file" value="{% for i in group["items"] %}{{ i.file.public_id }} {% endfor %}" aria-label="Select these {{ n }} files">{% endif %}
+    <div>
+      <div><span class="name">{% if n == 1 %}{{ first.name }}{% else %}{{ n }} files like {{ first.name }}{% endif %}</span></div>
+      <div class="muted small">{{ first.type or "file" }} · {% if last.arrived_at|when != first.arrived_at|when %}<time title="{{ last.arrived_at|exact }}">{{ last.arrived_at|when }}</time> to {% endif %}<time title="{{ first.arrived_at|exact }}">{{ first.arrived_at|when }}</time>{% if first.app %} · in {{ first.app|app }}{% endif %}{% if first.title %}: “{{ first.title }}”{% endif %}</div>
+      <details class="why"{% if not select %} open{% endif %}><summary>Show the {{ "file" if n == 1 else n ~ " files" }}</summary>
+        {% if n > 1 %}<p class="muted small">Untick a file to leave it out of this answer.</p>{% endif %}
+        <ul class="members">{% for i in group["items"] %}<li><input type="checkbox" form="{{ id }}" name="file" value="{{ i.file.public_id }}" checked aria-label="{{ i.file.name }}"> <div><a class="path" href="/files/{{ i.file.public_id }}">{{ i.file.name }}</a>{{ gone(i.file) }}<div class="muted small">{{ meta(i.file) }}</div>{% if i.explanation %}<div class="muted small">{{ i.explanation[0] }}</div>{% endif %}</div></li>{% endfor %}</ul>
+      </details>
+      <div class="row act">
+        <form class="row" id="{{ id }}" method="post" action="/inbox/answer" data-answer>
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          {% if gone_too %}<input type="hidden" name="gone" value="1">{% endif %}
+          {{ answers(group.choices) }}
+        </form>
+        {{ opening(first, csrf, "Open the newest") }}
       </div>
     </div>
   </li>

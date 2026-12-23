@@ -6,6 +6,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, Response
 
 from magnet.api.web import Form, Web
+from magnet.core.errors import MagnetError
 from magnet.database.models import ReviewVia
 from magnet.engine import inbox
 
@@ -36,9 +37,15 @@ def router(web: Web) -> APIRouter:
         with services.read() as session:
             found = inbox.inbox(session, gone=gone)
             projects = inbox.projects(session)
-        return web.page(
-            request, "inbox.html", inbox=found, projects=projects, gone=gone, here=_here(gone)
-        )
+        return web.page(request, "inbox.html", inbox=found, projects=projects, gone=gone)
+
+    @r.get("/inbox/again/{at}")
+    def again(request: Request, at: int) -> Response:
+        with services.read() as session:
+            group = inbox.answered_at(session, at)
+        if group is None:
+            return web.done(request, "/inbox")
+        return web.page(request, "again.html", group=group)
 
     @r.post("/inbox/answer")
     def answer(request: Request) -> Response:
@@ -46,13 +53,14 @@ def router(web: Web) -> APIRouter:
         back = _here(form.has("gone"))
         choice = form.text("project") if form.text("answer") == "chosen" else form.text("answer")
 
-        def work() -> str:
-            now = services.clock.now_ms()
-            files = form.all("file")
+        now = services.clock.now_ms()
+        # A selected group is one box that holds the names of all its files.
+        files = [one for box in form.all("file") for one in box.split()]
+        try:
             done = services.write(lambda s: inbox.answer(s, files, choice, ReviewVia.INBOX, now))
-            return said(done, choice)
-
-        return web.attempt(request, back, work)
+        except MagnetError as exc:
+            return web.problem(request, back, exc)
+        return web.done(request, back, said(done, choice), again=f"/inbox/again/{done.at}")
 
     @r.post("/inbox/leave-out-folder")
     def leave_out_folder(request: Request) -> Response:

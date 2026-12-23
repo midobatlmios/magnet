@@ -13,6 +13,7 @@ from magnet.api.routes.projects import LINKS
 from magnet.attribution import Outcome
 from magnet.database.models import FileEventRow, FileEventSource, FileEventType, FileRow, ProjectRow
 from magnet.engine import health
+from magnet.engine.inputs import load_projects
 from magnet.engine.overview import overview
 from magnet.projects import folders, merge, registry
 from magnet.search.meaning import chips
@@ -354,3 +355,21 @@ def test_an_unsure_file_is_not_said_to_have_a_project(
     d.decided(d.file("a.pdf"), Outcome.UNSURE, (a, 0.4))
     s.commit()
     assert "In the inbox Not sure, best guess Atlas (0.40)." in text(web.get("/search", q="a.pdf"))
+
+
+def test_a_place_is_added_and_can_become_a_project(web: Browser, s: Session, d: Demo) -> None:
+    assert "Somewhere your files go that is no project" in web.get("/projects")
+    here = web.post("/projects", {"name": "Studies", "folder": "", "type": "place"})
+    page = web.get(here.headers["location"])
+    assert "A place, not a project." in page
+    [place] = load_projects(s)
+    assert place.place
+    assert "Somewhere your files go" not in web.get("/projects")
+    assert overview(s, NOW).projects == ()  # the overview shows the work on projects
+    # Saving it unchanged keeps it a place; without the tick it is a project.
+    web.post(here.headers["location"], {"name": "Studies", "place": "1"})
+    s.commit()
+    assert load_projects(s)[0].place
+    web.post(here.headers["location"], {"name": "Studies", "type": "course"})
+    s.commit()
+    assert not load_projects(s)[0].place

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_file.html" import item as show, answers %}
+{% from "_file.html" import item as show, group as show_group, answers %}
 {% block title %}Inbox{% endblock %}
 {% block main %}
 <div class="head">
@@ -7,7 +7,7 @@
     <h1>{% if gone %}Files that are not there any more{% else %}Inbox{% endif %}</h1>
     <p class="muted">
     {% if not inbox.total %}Nothing waits for you.
-    {% else %}<span id="guess">{{ inbox.unsure|count }}</span> with a guess, <span id="other">{{ inbox.unattributed|count }}</span> without. Which project is each file for?{% endif %}
+    {% else %}<span id="guess">{{ inbox.unsure|count }}</span> with a guess, <span id="other">{{ inbox.unattributed|count }}</span> without. Where does each one belong?{% endif %}
     </p>
   </div>
   {% if gone %}<p><a href="/inbox">Back to the inbox</a></p>
@@ -19,7 +19,7 @@
 {% else %}
 {% if inbox.folders %}
 <details class="folders"><summary>Leave out a whole folder at once</summary>
-<p class="muted small">For folders that have nothing to do with a project. Files with a guess stay.</p>
+<p class="muted small">For folders that have nothing to do with a project or place. Files with a guess stay.</p>
 {% for f in inbox.folders %}
 <form class="row" method="post" action="/inbox/leave-out-folder">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="like" value="{{ f.like }}">
@@ -31,7 +31,7 @@
 {% endif %}
 
 <ul class="list" id="items"{% if not gone %} data-waiting{% endif %}>
-{% for i in inbox["items"] %}{{ show(i, csrf, "/inbox/answer", gone_too=gone) }}{% endfor %}
+{% for g in inbox.groups %}{% if g["items"]|length == 1 %}{{ show(g["items"][0], csrf, "/inbox/answer", gone_too=gone) }}{% else %}{{ show_group(g, csrf, gone_too=gone) }}{% endif %}{% endfor %}
 </ul>
 {% if inbox.total > inbox["items"]|length %}<p class="muted">The next ones come when these are done.</p>{% endif %}
 
@@ -42,7 +42,7 @@
   {{ answers(projects) }}
 </form>
 <p class="keys small muted" id="keys">
-  <span><kbd>J</kbd> <kbd>K</kbd> next, previous</span> <span><kbd>1</kbd>–<kbd>9</kbd> project</span>
+  <span><kbd>J</kbd> <kbd>K</kbd> next, previous</span> <span><kbd>1</kbd>–<kbd>9</kbd> project or place</span>
   <span><kbd>N</kbd> no project</span> <span><kbd>X</kbd> leave out (counts for nothing)</span>
   <span><kbd>O</kbd> open</span> <span><kbd>Enter</kbd> why</span> <span><kbd>Space</kbd> select</span>
   <span><kbd>A</kbd> select all</span> <span><kbd>Z</kbd> change the last answer</span>

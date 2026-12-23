@@ -97,7 +97,8 @@ def router(web: Web) -> APIRouter:
     @r.post("/projects")
     def add(request: Request) -> Response:
         form = Form(request)
-        change = ProjectChange(name=form.text("name"))
+        kind = registry.PLACE if form.text("type") == registry.PLACE else None
+        change = ProjectChange(name=form.text("name"), type=kind)
         try:
             if form.text("folder"):
                 watched = folders.watched(services.settings)
@@ -136,7 +137,8 @@ def _change(form: Form, watched: list[str]) -> ProjectChange:
     change = ProjectChange()
     if form.has("name"):
         change.name = form.text("name")
-        change.type, change.stage = form.text("type"), form.text("stage")
+        change.type = registry.PLACE if form.has("place") else form.text("type")
+        change.stage = form.text("stage")
         change.description = form.text("description")
         change.archived = form.has("archived")
     if form.has("add_folder"):

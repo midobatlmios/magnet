@@ -62,7 +62,7 @@ def test_unsure_files_first_then_the_newest(s: Session, d: Demo) -> None:
 
 def test_only_so_many_at_once_but_all_are_counted(s: Session, d: Demo) -> None:
     for n in range(5):
-        d.decided(d.file(f"f{n}"), Outcome.UNATTRIBUTED)
+        d.decided(d.file(f"f{n}", n * HOUR), Outcome.UNATTRIBUTED)
     found = inbox.inbox(s, limit=3)
     assert (len(found.items), found.total) == (3, 5)
 
@@ -99,6 +99,76 @@ def test_a_merged_candidate_is_the_project_it_is_part_of(s: Session, d: Demo) ->
     merge.merge(s, a, b, NOW)
     [item] = inbox.inbox(s).items
     assert [(x.name, x.score) for x in item.choices] == [("Beacon", 0.5), ("Canal", 0.3)]
+
+
+# ------------------------------------------------------------------ groups
+
+
+def test_files_alike_that_came_together_are_one_question(s: Session, d: Demo) -> None:
+    a, b = d.project("Atlas"), d.project("Beacon")
+    for name, ago, *scores in (
+        ("Screenshot 1.png", 80, (a, 0.4)),  # more than half an hour before the next one
+        ("Screenshot 2.png", 45, (b, 0.4), (a, 0.2)),
+        ("Screenshot 3.png", 20),  # each one shortly after the one before
+        ("logo.png", 21),  # not a screenshot
+        ("plan.pdf", 20),
+        ("Screenshot 4.png", 0, (b, 0.4)),
+    ):
+        outcome = Outcome.UNSURE if scores else Outcome.UNATTRIBUTED
+        d.decided(d.file(name, ago * MINUTE), outcome, *scores)
+    found = inbox.inbox(s)
+    assert [[i.file.name for i in g.items] for g in found.groups] == [
+        ["Screenshot 4.png", "Screenshot 3.png", "Screenshot 2.png"],
+        ["Screenshot 1.png"],
+        ["plan.pdf"],
+        ["logo.png"],
+    ]
+    first = found.groups[0]
+    assert first.unsure == 2
+    # The mean over the files: 0.8 / 3 and 0.2 / 3.
+    assert [(c.name, round(c.score or 0, 3)) for c in first.choices] == [
+        ("Beacon", 0.267),
+        ("Atlas", 0.067),
+    ]
+
+
+def test_a_group_has_a_limit(s: Session, d: Demo) -> None:
+    for n in range(inbox.GROUP_MAX + 1):
+        d.decided(d.file(f"img_{n}.jpg"), Outcome.UNATTRIBUTED)
+    assert [len(g.items) for g in inbox.inbox(s).groups] == [inbox.GROUP_MAX, 1]
+
+
+def test_what_is_answered_most_has_the_first_keys(s: Session, d: Demo) -> None:
+    d.project("Atlas"), d.project("Canal")
+    places = [d.place(n) for n in ("Belongings", "Studies")]
+    assert [c.name for c in inbox.projects(s)] == ["Atlas", "Canal", "Belongings", "Studies"]
+    d.decided(d.file("a.pdf"), Outcome.UNATTRIBUTED)
+    inbox.answer(s, [d.public(1)], d.public_project(places[1]), ReviewVia.INBOX, NOW)
+    assert [c.name for c in inbox.projects(s)] == ["Studies", "Atlas", "Canal", "Belongings"]
+
+
+def test_a_group_on_the_page_and_changing_its_answer(web: Browser, s: Session, d: Demo) -> None:
+    studies = d.place("Studies")
+    for n in range(3):
+        d.decided(d.file(f"Screenshot {n}.png", n * MINUTE), Outcome.UNATTRIBUTED)
+    s.commit()
+    page = web.get("/inbox")
+    assert "3 files like Screenshot 0.png" in page
+    assert page.count('class="item"') == 1
+    assert page.count(" checked ") == 3
+    files = " ".join(d.public(n) for n in (1, 2, 3))
+    said = web.press("/inbox/answer", {"file": files, "answer": "none"})  # as the box sends it
+    assert said["text"] == "3 files belong to no project."
+    again = web.get(said["again"])
+    assert "Change your last answer" in again and again.count(" checked ") == 3
+    # Two of them get another answer, the third keeps the first one.
+    change = {"file": [d.public(1), d.public(2)], "answer": d.public_project(studies)}
+    assert web.press("/inbox/answer", change)["text"] == "2 files belong to Studies."
+    assert "Screenshot 2.png" in web.get(said["again"])
+    assert "2 files like" not in web.get(said["again"])
+    web.press("/inbox/answer", {"file": d.public(3), "answer": "skip"})
+    gone = web.client.get(said["again"], follow_redirects=False)
+    assert (gone.status_code, gone.headers["location"]) == (303, "/inbox")
 
 
 # ------------------------------------------------------------------ answers → reviews
@@ -246,6 +316,7 @@ def test_an_answer_from_the_script(web: Browser, s: Session, d: Demo) -> None:
     assert web.press("/inbox/answer", said) == {
         "ok": True,
         "text": "report.pdf belongs to Atlas.",
+        "again": f"/inbox/again/{NOW}",
     }
     assert reviews(s) == [("report.pdf", "incorrect", a, "inbox")]
     assert "Nothing waits for you" in web.get("/inbox")

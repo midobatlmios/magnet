@@ -6,7 +6,7 @@ document.documentElement.classList.add("js");
 const csrf = document.querySelector("meta[name=csrf]").content;
 const list = document.getElementById("items");
 const bulk = document.getElementById("bulk");
-let last = null; // the file answered last
+let last = sessionStorage.getItem("last"); // where the last answer can be changed, also after a reload
 
 function say(text, kind) {
   const box = document.getElementById("message");
@@ -35,10 +35,12 @@ async function send(form, button) {
 
 // ---- a list of files to answer
 
-const box = (row) => row.querySelector("input[type=checkbox]"); // none in the sample: one answer per file
+const box = (row) => row.querySelector("input[form=bulk]"); // none in the sample: one answer per file
 const rows = () => list ? [...list.querySelectorAll(".item:not([hidden])")] : [];
 const current = () => document.querySelector(".item.current:not([hidden])");
 const picked = () => rows().filter((row) => box(row)?.checked);
+const size = (some) => some.reduce((n, row) => n + Number(row.dataset.files), 0);
+const members = (row) => [...row.querySelectorAll(".members input")]; // the files of a group
 const pick = (row, on) => { if (box(row)) box(row).checked = on; };
 
 function go(row) {
@@ -57,7 +59,7 @@ function move(step) {
 
 function showPicked() {
   if (!bulk) return;
-  const n = picked().length;
+  const n = size(picked());
   bulk.hidden = n === 0;
   list.classList.toggle("picking", n > 0);
   document.getElementById("keys").hidden = n > 0;
@@ -69,9 +71,12 @@ function count(answered, change) {
     const place = document.getElementById(id);
     if (place) place.textContent = Number(place.textContent.replace(/\D/g, "")) + n;
   };
-  answered.forEach((row) => add(row.dataset.kind, change));
-  add("left", change * answered.length);
-  if ("waiting" in list.dataset) add("waiting", change * answered.length);
+  const all = size(answered);
+  const guesses = answered.reduce((n, row) => n + Number(row.dataset.guess), 0);
+  add("guess", change * guesses);
+  add("other", change * (all - guesses));
+  add("left", change * all);
+  if ("waiting" in list.dataset) add("waiting", change * all);
 }
 
 let running = 0;
@@ -80,6 +85,7 @@ async function answer(form, button, answered) {
   const all = rows();
   const after = all.slice(all.indexOf(answered[answered.length - 1]) + 1).find((r) => !answered.includes(r));
   const next = answered.includes(current()) ? after || all.filter((r) => !answered.includes(r)).pop() : null;
+  const partly = answered.some((row) => members(row).some((m) => !m.checked));
   const sent = send(form, button);
   answered.forEach((row) => {
     row.hidden = true;
@@ -92,7 +98,8 @@ async function answer(form, button, answered) {
   const result = await sent;
   running -= 1;
   if (result.ok) {
-    last = answered.length === 1 ? answered[0].dataset.file : last;
+    last = answered.length === 1 && answered[0].dataset.file ? "/files/" + answered[0].dataset.file : result.again || last;
+    if (last) sessionStorage.setItem("last", last);
     say(result.text, "done");
   } else {
     answered.forEach((row) => { row.hidden = false; });
@@ -100,7 +107,9 @@ async function answer(form, button, answered) {
     say(result.text, "problem");
     go(answered[0]);
   }
-  if (!running && rows().length === 0) location.reload();
+  if (running) return;
+  if (result.ok && list.dataset.then) location.href = list.dataset.then;
+  else if (rows().length === 0 || (result.ok && partly)) location.reload(); // what was unticked still waits
 }
 
 document.addEventListener("submit", async (event) => {
@@ -128,7 +137,14 @@ if (list) {
   showPicked();
   go(rows()[0]);
   list.addEventListener("click", (event) => go(event.target.closest(".item")));
-  list.addEventListener("change", showPicked);
+  list.addEventListener("change", (event) => {
+    const row = event.target.closest(".item");
+    // The box of a group stands for its ticked files.
+    if (event.target.matches(".members input") && box(row)) {
+      box(row).value = members(row).filter((m) => m.checked).map((m) => m.value).join(" ");
+    }
+    showPicked();
+  });
 }
 
 document.addEventListener("keydown", (event) => {
@@ -149,7 +165,7 @@ document.addEventListener("keydown", (event) => {
     " ": () => { box(row)?.click(); },
     enter: () => { const why = row.querySelector("details"); why.open = !why.open; },
     escape: () => { rows().forEach((r) => pick(r, false)); showPicked(); },
-    z: () => { if (last) location.href = "/files/" + last; },
+    z: () => { if (last) location.href = last; },
   };
   if (list && row && Object.hasOwn(act, key)) {
     if ((key === "enter" || key === " ") && inside.matches("a, button, summary, input")) return;

@@ -1,11 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Projects{% endblock %}
 {% block main %}
-<h1>Projects</h1>
-{% if projects %}
+{% macro table(rows, what) %}
 <table>
-  <tr><th>Project</th><th>Stage</th><th>Folders</th><th>Also called</th><th class="r">Last activity</th></tr>
-  {% for p in projects %}
+  <tr><th>{{ what }}</th><th>{{ "Stage" if what == "Project" else "" }}</th><th>Folders</th><th>Also called</th><th class="r">Last activity</th></tr>
+  {% for p in rows %}
   <tr{% if p.view.archived %} class="muted"{% endif %}>
     <td><a href="/projects/{{ p.public_id }}">{{ p.view.name }}</a>{% if p.view.archived %} (archived){% endif %}</td>
     <td>{{ p.view.stage or "" }}</td>
@@ -15,15 +14,23 @@
   </tr>
   {% endfor %}
 </table>
+{% endmacro %}
+<h1>Projects and places</h1>
+{% set real = projects|rejectattr("view.place")|list %}{% set places = projects|selectattr("view.place")|list %}
+{% if real %}{{ table(real, "Project") }}
 {% else %}<p>No projects yet. Magnet links new files to the projects you add here.</p>{% endif %}
 
-<h2>Add a project</h2>
+<h2>Places</h2>
+{% if places %}{{ table(places, "Place") }}
+{% else %}<p>Somewhere your files go that is no project, for example Studies, Personal or Job search. With a place, those files have an answer in the inbox too.</p>{% endif %}
+
+<h2>Add a project or a place</h2>
 <form method="post" action="/projects">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="field"><label for="name">Name</label><input id="name" name="name" required></div>
   <div class="field"><label for="folder">Folder</label><input id="folder" name="folder" placeholder="C:\work\atlas">
-    <p class="help muted small">You can leave it empty. A project can have more folders later.</p></div>
-  <button class="main">Add project</button>
+    <p class="help muted small">You can leave it empty, and add more folders later.</p></div>
+  <button class="main">Add project</button> <button name="type" value="place">Add as a place</button>
 </form>
 <p class="muted small">To look for projects in a folder: <code>magnet project discover FOLDER</code></p>
 {% endblock %}

@@ -159,12 +159,19 @@ def differences(
     privacy: PrivacyFilter | None = None,
     source: str = "rescan",
 ) -> list[FileObservation]:
-    """What is different on the disk from what is recorded, except for what is excluded."""
+    """What is different on the disk from what is recorded, except for what is left out."""
     enter = _anywhere if privacy is None else privacy.folder_allowed
     on_disk = scan_tree(folder, skip_dirs, enter)
     found = diff(folder, on_disk, known.known_under(folder), ts, root, source)
-    # What was recorded before its folder was excluded is not gone, only not looked at.
-    return found if privacy is None else [o for o in found if privacy.path_allowed(o.path)]
+    # What was recorded before its folder was left out is not gone, only not looked at.
+    skip = frozenset(s.casefold() for s in skip_dirs)
+    above = len(PureWindowsPath(folder).parts)
+    return [
+        o
+        for o in found
+        if not skip.intersection(p.casefold() for p in PureWindowsPath(o.path).parts[above:-1])
+        and (privacy is None or privacy.path_allowed(o.path))
+    ]
 
 
 @dataclass(slots=True)

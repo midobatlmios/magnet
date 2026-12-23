@@ -98,6 +98,9 @@ class Project:
     name: str
     paths: tuple[str, ...] = ()  # main folder first
     aliases: tuple[Alias, ...] = ()
+    # Somewhere files go that is no project ("Studies"). Its name is an everyday word, so
+    # finding it in a window title says nothing; other names the user gave it still count.
+    place: bool = False
 
 
 @dataclass(frozen=True, slots=True)

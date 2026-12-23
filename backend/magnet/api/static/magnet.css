@@ -150,6 +150,8 @@ form:has(> table) + .row, form:has(> table) + form { margin-top: 14px; }
 .why { margin-top: 4px; }
 .why summary { cursor: pointer; width: fit-content; max-width: 100%; }
 .why ul, ul.plain { margin: 6px 0 0; padding-left: 18px; }
+.members { list-style: none; padding: 0 !important; }
+.members li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; padding: 4px 0; }
 .act { margin: 10px 0 0; justify-content: space-between; }
 .act .row { margin: 0; }
 .picking .act { display: none !important; }

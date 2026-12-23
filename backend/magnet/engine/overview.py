@@ -111,7 +111,7 @@ def overview(session: Session, now_ms: int) -> Overview:
         files=count(FileRow.status == FileStatus.PRESENT),
         automatic=automatic or 0,
         waiting=waiting(session),
-        projects=projects(session, now_ms),
+        projects=tuple(p for p in projects(session, now_ms) if not p.view.place),
         events=_events(session, EVENTS),
     )
 

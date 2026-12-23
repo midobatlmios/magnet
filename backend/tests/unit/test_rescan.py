@@ -296,3 +296,14 @@ def test_os_scandir_used_not_open(root: Path, monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setattr(os, "open", no_open)
     assert len(scan_tree(str(root))) == 1
+
+
+def test_a_folder_that_is_skipped_now_is_not_reported_as_gone(tmp_path: Path) -> None:
+    from magnet.collectors.rescan import differences
+
+    root = str(tmp_path)
+    old = SnapshotKnownFiles(
+        {rf"{root}\app\test-results\trace.json": (1, 1), rf"{root}\app\gone.txt": (1, 1)}
+    )
+    found = differences(root, old, 1, root)
+    assert [(o.kind.value, Path(o.path).name) for o in found] == [("deleted", "gone.txt")]

@@ -9,16 +9,20 @@ Magnet had decided; ``answer`` turns it into the review of the current decision:
   in the accuracy, not in what Magnet learns.
 
 Nothing is overwritten (D34). A file can be answered again; the newest answer counts.
+
+Files of the same kind that came to the same folder shortly after each other are one
+question (``Group``, D53): twelve screenshots of one lesson need one answer, not twelve.
 """
 
 from __future__ import annotations
 
-from collections import defaultdict
+import re
+from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PureWindowsPath
 
-from sqlalchemy import ColumnElement, Row, and_, case, exists, func, select
+from sqlalchemy import ColumnElement, Row, and_, exists, func, select
 from sqlalchemy.orm import Session
 
 from magnet.attribution import Decision
@@ -37,12 +41,17 @@ from magnet.database.models import (
 from magnet.database.repositories import attributions
 from magnet.database.repositories.attributions import current_project
 from magnet.projects.merge import merged
+from magnet.projects.registry import is_place
 from magnet.search.query import FoundFile, details, project_folders, project_names
 
 OPEN = (AttributionOutcome.UNSURE, AttributionOutcome.UNATTRIBUTED)
 SKIP = "skip"
 NO_PROJECT = "none"
-LIMIT = 50
+LIMIT = 50  # questions on a page
+GROUP_GAP_MS = 30 * 60_000  # a longer pause between two files starts a new group
+GROUP_MAX = 60  # one key answers no more files than this
+# Names that a program gives, so that a picture of one and of another are not one group.
+_SERIES = re.compile(r"(screenshot|capture d|whatsapp|img|dsc|photo)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +72,18 @@ class Item:
 
 
 @dataclass(frozen=True, slots=True)
+class Group:
+    """Files that are asked about together. Most groups hold one file."""
+
+    items: tuple[Item, ...]  # newest first, never empty
+    choices: tuple[Choice, ...]  # a score is the mean over the files
+
+    @property
+    def unsure(self) -> int:
+        return sum(i.file.outcome is AttributionOutcome.UNSURE for i in self.items)
+
+
+@dataclass(frozen=True, slots=True)
 class FolderCount:
     folder: str
     files: int
@@ -71,7 +92,7 @@ class FolderCount:
 
 @dataclass(frozen=True, slots=True)
 class Inbox:
-    items: tuple[Item, ...]  # the first ones: unsure files, then the others; newest first
+    groups: tuple[Group, ...]  # the first ones: with a guess, then the others; newest first
     unsure: int
     unattributed: int
     gone: int  # they wait too, but are not on the disk any more
@@ -80,6 +101,10 @@ class Inbox:
     @property
     def total(self) -> int:
         return self.unsure + self.unattributed
+
+    @property
+    def items(self) -> tuple[Item, ...]:
+        return tuple(i for g in self.groups for i in g.items)
 
 
 def _waiting() -> ColumnElement[bool]:
@@ -102,15 +127,48 @@ def waiting(session: Session) -> int:
     return session.scalar(query) or 0
 
 
-def _rows(session: Session, *, gone: bool) -> Sequence[Row[int, str, str, AttributionOutcome]]:
-    unsure_first = case((AttributionRow.outcome == AttributionOutcome.UNSURE, 0), else_=1)
+type _Waiting = Row[int, str, str, AttributionOutcome, int]
+
+
+def _rows(session: Session, *, gone: bool) -> Sequence[_Waiting]:
     there = FileRow.status == FileStatus.PRESENT
     return session.execute(
-        select(FileRow.id, FileRow.public_id, FileRow.current_path, AttributionRow.outcome)
+        select(
+            FileRow.id,
+            FileRow.public_id,
+            FileRow.current_path,
+            AttributionRow.outcome,
+            FileRow.first_seen_at,
+        )
         .join(AttributionRow, AttributionRow.file_id == FileRow.id)
         .where(_waiting(), ~there if gone else there)
-        .order_by(unsure_first, FileRow.first_seen_at.desc(), FileRow.id.desc())
+        .order_by(FileRow.first_seen_at.desc(), FileRow.id.desc())
     ).all()
+
+
+def _alike(path: str) -> tuple[str, str, str]:
+    """Folder, extension, and who named it: the same for files of one group."""
+    p = PureWindowsPath(path.casefold())
+    series = _SERIES.match(p.name)
+    return str(p.parent), p.suffix, series.group() if series else ""
+
+
+def _grouped(rows: Sequence[_Waiting]) -> list[list[_Waiting]]:
+    """``rows`` newest first → groups: those with a guess first, then newest first."""
+    groups: list[list[_Waiting]] = []
+    open_: dict[tuple[str, str, str], list[_Waiting]] = {}
+    for row in rows:
+        key = _alike(row.current_path)
+        group = open_.get(key)
+        if (
+            group is None
+            or len(group) >= GROUP_MAX
+            or group[-1].first_seen_at - row.first_seen_at > GROUP_GAP_MS
+        ):
+            group = open_[key] = []
+            groups.append(group)
+        group.append(row)
+    return sorted(groups, key=lambda g: all(r.outcome is not AttributionOutcome.UNSURE for r in g))
 
 
 def _folder(path: str) -> str:
@@ -119,7 +177,7 @@ def _folder(path: str) -> str:
 
 def inbox(session: Session, *, gone: bool = False, limit: int = LIMIT) -> Inbox:
     rows = _rows(session, gone=gone)
-    folders: defaultdict[str, list[Row[int, str, str, AttributionOutcome]]] = defaultdict(list)
+    folders: defaultdict[str, list[_Waiting]] = defaultdict(list)
     for row in rows:
         if row.outcome is AttributionOutcome.UNATTRIBUTED:
             folders[_folder(row.current_path).casefold()].append(row)
@@ -130,7 +188,7 @@ def inbox(session: Session, *, gone: bool = False, limit: int = LIMIT) -> Inbox:
         if len(found) > 1
     ]
     return Inbox(
-        items=items(session, [row.id for row in rows[:limit]]),
+        groups=_groups(session, [[row.id for row in g] for g in _grouped(rows)[:limit]]),
         unsure=unsure,
         unattributed=len(rows) - unsure,
         gone=0 if gone else len(_rows(session, gone=True)),
@@ -138,12 +196,54 @@ def inbox(session: Session, *, gone: bool = False, limit: int = LIMIT) -> Inbox:
     )
 
 
+def _groups(session: Session, groups: list[list[int]]) -> tuple[Group, ...]:
+    found = {i.file.id: i for i in items(session, [one for g in groups for one in g])}
+    return tuple(_group(tuple(found[one] for one in g)) for g in groups)
+
+
+def _group(files: tuple[Item, ...]) -> Group:
+    if len(files) == 1:
+        return Group(files, files[0].choices)
+    score: dict[str, float] = {}
+    for i in files:
+        for c in i.choices:
+            if c.score is not None:
+                score[c.project] = score.get(c.project, 0.0) + c.score
+    choices = [
+        Choice(c.project, c.name, score[c.project] / len(files) if c.project in score else None)
+        for c in {c.project: c for i in files for c in i.choices}.values()
+    ]
+    # A stable sort: those without a score keep their order.
+    return Group(files, tuple(sorted(choices, key=lambda c: -(c.score or 0))))
+
+
+def answered_at(session: Session, ms: int) -> Group | None:
+    """The files whose newest answer was given at ``ms``, to answer them again."""
+    latest = select(func.max(ReviewRow.id)).group_by(ReviewRow.attribution_id)
+    ids = session.scalars(
+        select(AttributionRow.file_id)
+        .join(ReviewRow, ReviewRow.attribution_id == AttributionRow.id)
+        .join(FileRow, FileRow.id == AttributionRow.file_id)
+        .where(ReviewRow.id.in_(latest), ReviewRow.reviewed_at == ms)
+        .order_by(FileRow.first_seen_at.desc(), FileRow.id.desc())
+    ).all()
+    return _group(items(session, list(ids))) if ids else None
+
+
 def projects(session: Session) -> list[Choice]:
-    """Every project a file can be given to."""
+    """Everything a file can be given to: what you answer most first, so that it has a key,
+    then the projects, then the places."""
     gone = merged(session)
+    answers = Counter(
+        row.correct_project_id
+        for row in session.execute(
+            select(ReviewRow.correct_project_id, ReviewRow.reviewed_at).distinct()
+        )
+    )
     rows = session.scalars(select(ProjectRow).where(ProjectRow.archived.is_(False)))
-    found = [Choice(p.public_id, p.name, None) for p in rows if p.id not in gone]
-    return sorted(found, key=lambda c: c.name.casefold())
+    found = [p for p in rows if p.id not in gone]
+    found.sort(key=lambda p: (-answers[p.id], is_place(p.type), p.name.casefold()))
+    return [Choice(p.public_id, p.name, None) for p in found]
 
 
 def items(session: Session, file_ids: list[int]) -> tuple[Item, ...]:
@@ -211,6 +311,7 @@ class Answered:
     files: int
     name: str  # of the first file
     project: str | None
+    at: int  # names this answer, see answered_at
 
     def __str__(self) -> str:
         what = self.name if self.files == 1 else f"{self.files} files"
@@ -253,7 +354,7 @@ def answer(
         last = attributions.latest_review(session, row.id)
         if last is None or (last.verdict, last.correct_project_id) != (verdict, named):
             attributions.review(session, row.id, verdict, named, via, now_ms)
-    return Answered(len(ids), first, project.name if project is not None else None)
+    return Answered(len(ids), first, project.name if project is not None else None, now_ms)
 
 
 def _verdict(

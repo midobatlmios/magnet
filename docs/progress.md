@@ -8,6 +8,25 @@ Never claim a feature works without a test that shows it.
 
 ---
 
+### 2026-12-23 — Everyday folder names are no hint any more (found through a question of the user)
+- **Why:** the Portfolio folder is called `project`, so any window with that word in its title (415 records, nearly all Claude and Firefox) pointed to Portfolio. Now such names are not looked for as words (D54).
+- Files changed: backend/magnet/attribution/windows.py, tests/unit/test_windows.py, docs/*
+- Tests: **1,472 passed** (1 new), ruff, mypy and import contracts clean, coverage 95 %, core modules 97 %. Invented files unchanged: 92.3 %, 0 ambiguous assigned, 0 clear missed.
+- On the real data (user OK): restarted, healthy, and 4,328 decisions made again in about 5 minutes, in small steps. Of 171 waiting files, Portfolio is the first suggestion for 24 instead of 31, and 56 have none instead of 52. No file changed its outcome, and the one answered file was left alone.
+- Found: the PC slept for 97 s during the run, and the command line counted that as waiting: it said "no answer from the engine" although the engine went on and finished. Not fixed yet.
+- Known limits: the list of names is fixed in the code. Portfolio's Git repository is not recorded yet: `magnet project refresh`.
+
+### 2026-12-23 — Places, and one answer for a group of files (asked for by the user: better suggestions)
+- **Why:** measured on the real inbox (170 files): 51 had no suggestion, the other 119 only one from recent activity or the window in front, and nobody had answered a file yet, so nothing was learned. Most are screenshots and WhatsApp pictures, for which no project fits.
+- **Places** (D52): "Add as a place" on the Projects page, or `magnet project add NAME --type place`.
+- **Groups** (D53): files alike that came together are one question. On the real data 172 files are 54 questions; the page takes 0.26 s to prepare.
+- **Learning** counts a group as one answer (`learning-2`).
+- **`test-results` and `playwright-report` are skipped** (D1): one test run in Conge_4 had recorded about 2,400 files that were gone minutes later. What is recorded there already stays, and a scan does not report files in skipped folders as gone.
+- Files changed: backend/magnet/{attribution,engine,projects,collectors,api}, tests, docs/*
+- Tests: **1,471 passed** (9 new), ruff, mypy and import contracts clean, coverage 95 %, core modules 97 %. The keys were tried in a browser on invented data; the last change of the script (`Z` also works after a reload) was only tried there.
+- Known limits: suggestions are not better before some groups are answered, and nothing measures them yet (all 206 labels say "no project"). The app a file came from is not learned, so screenshots get no learned suggestion. No folder is suggested. Two projects on screen at once can end up in one group: untick.
+- Restarted on the real data the same day: healthy, nothing missed. Next: learn the kind of file and the app (step 3), then suggest a folder (step 4). GATE M5 (user), M6.1.
+
 ### 2026-12-22 — Three project folders outside the Desktop are watched
 - **Why:** Magnet saw the work in Bank Management, Conge_4 and a client project only through window titles, and Bank Management in none of them. Now every new or changed file there counts for its project.
 - **Scans stay out of excluded folders** (D51). Before, the files in them were found as new every 15 minutes and thrown away one by one. What was recorded there before the exclusion is not reported as gone. `vendor` (PHP libraries) joins the skip list (D1).

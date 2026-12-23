@@ -46,6 +46,7 @@ from magnet.database.models import (
     ProjectRow,
 )
 from magnet.engine.focus import focus_at
+from magnet.projects.registry import is_place
 
 _WINDOW_EVENTS = (ContextEvent.FOREGROUND, ContextEvent.TITLE_CHANGE, ContextEvent.POLL)
 
@@ -79,7 +80,13 @@ def load_projects(session: Session) -> tuple[Project, ...]:
         select(ProjectRow).where(ProjectRow.archived.is_(False)).order_by(ProjectRow.id)
     )
     return tuple(
-        Project(r.id, r.name, tuple(paths.get(r.id, ())), tuple(aliases.get(r.id, ())))
+        Project(
+            r.id,
+            r.name,
+            tuple(paths.get(r.id, ())),
+            tuple(aliases.get(r.id, ())),
+            place=is_place(r.type),
+        )
         for r in rows
     )
 

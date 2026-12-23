@@ -111,7 +111,11 @@ def _depth_option(parser: argparse.ArgumentParser, default: int | None) -> None:
 
 
 def _text_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--type", help="free text, e.g. code, design, research")
+    parser.add_argument(
+        "--type",
+        help="free text, e.g. code, design, research; 'place' for somewhere that is no "
+        "project, like Studies or Personal",
+    )
     parser.add_argument("--stage", help="free text, e.g. Idea, Active, Paused, Shipped")
     parser.add_argument("--description")
 

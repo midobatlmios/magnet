@@ -4,11 +4,14 @@ Each review that says which project a file belongs to (or that it belongs to non
 teaches two kinds of association:
 
 - **domain:** every host the file came from (download, referrer, page);
-- **token:** every word of its name (at least 3 characters, not only digits).
+- **token:** every word of its name (at least 3 characters, not only digits, and not a
+  word that programs put in every such name, like "screenshot").
 
-For each feature, a project's **agreeing** count is the number of reviews that gave it
-for a file with that feature; its **disagreeing** count is the number that gave another
-project or "no project". The order of the reviews does not matter. A word that turns up for many
+Files answered together are **one** answer (as in the accuracy, D23): forty pictures given
+to one project with one key are not forty witnesses. For each feature, a project's
+**agreeing** count is the number of answers that gave it for a file with that feature;
+its **disagreeing** count is the number that gave another project or "no project".
+The order of the reviews does not matter. A word that turns up for many
 projects ("final", "scan") so cancels itself out, while one that always means the same
 project grows: 0.3 for one review more agreeing than disagreeing, rising towards the cap
 of 0.8 (``families.learned_strength``).
@@ -32,7 +35,10 @@ from dataclasses import dataclass
 from magnet.attribution.families import learned_strength
 from magnet.attribution.types import LearnedAssociation, LearnedKind
 
-VERSION = "learning-1"
+VERSION = "learning-2"
+
+# Written by the program that made the file, whatever the file is about.
+_SAID_BY_PROGRAMS = frozenset({"screenshot", "capture", "ecran", "écran", "image", "img", "photo"})
 
 __all__ = ["VERSION", "Learned", "ReviewFact", "learn", "learned_strength", "token_features"]
 
@@ -64,8 +70,11 @@ class Learned:
 
 
 def token_features(tokens: Iterable[str]) -> frozenset[str]:
-    """The words worth learning: no words made only of digits (dates, counters)."""
-    return frozenset(t for t in tokens if len(t) >= 3 and not t.isdigit())
+    """The words worth learning: none made only of digits (dates, counters), and none that
+    says only which program made the file."""
+    return frozenset(
+        t for t in tokens if len(t) >= 3 and not t.isdigit() and t not in _SAID_BY_PROGRAMS
+    )
 
 
 def learn(facts: Iterable[ReviewFact], as_of: int) -> Learned:
@@ -78,13 +87,14 @@ def learn(facts: Iterable[ReviewFact], as_of: int) -> Learned:
         if kept is None or f.reviewed_at >= kept.reviewed_at:
             newest[f.file_id] = f
     used = list(newest.values())
-    # feature -> answers given for it (a project id, or None for "no project")
-    answers: dict[tuple[LearnedKind, str], list[int | None]] = {}
+    # feature -> answers given for it: when, and a project id (None for "no project")
+    answers: dict[tuple[LearnedKind, str], set[tuple[int, int | None]]] = {}
     for f in used:
         for feature in f.features(as_of):
-            answers.setdefault(feature, []).append(f.project_id)
+            answers.setdefault(feature, set()).add((f.reviewed_at, f.project_id))
     associations: list[LearnedAssociation] = []
-    for (kind, value), said in sorted(answers.items()):
+    for (kind, value), given in sorted(answers.items(), key=lambda a: a[0]):
+        said = [pid for _at, pid in given]
         for pid in sorted({p for p in said if p is not None}):
             agree = said.count(pid)
             disagree = len(said) - agree

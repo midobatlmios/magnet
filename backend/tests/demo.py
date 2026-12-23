@@ -41,6 +41,10 @@ class Demo:
         )
         return registry.add(self.s, change, self.now - 30 * DAY)
 
+    def place(self, name: str, *folders: str) -> int:
+        change = ProjectChange(name=name, type="place", add_paths=[(f, None) for f in folders])
+        return registry.add(self.s, change, self.now - 30 * DAY)
+
     def window(self, ts: int, process: str, title: str) -> None:
         self.s.add(
             ContextLogRow(

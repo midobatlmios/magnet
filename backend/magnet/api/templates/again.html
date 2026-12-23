@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% from "_file.html" import group as show %}
+{% block title %}Change an answer{% endblock %}
+{% block main %}
+<div class="head">
+  <div><h1>Change your last answer</h1>
+  <p class="muted">Your new answer replaces the one you gave for {{ "this file" if group["items"]|length == 1 else "these files" }}. The ones you untick keep it.</p></div>
+  <p><a href="/inbox">Back to the inbox</a></p>
+</div>
+<ul class="list" id="items" data-then="/inbox">{{ show(group, csrf, select=false) }}</ul>
+{% endblock %}

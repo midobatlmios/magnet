@@ -30,6 +30,11 @@ from magnet.projects.merge import merged
 
 TEXT_FIELDS = ("type", "stage", "description")
 MAX_SHORT = 40  # type and stage columns
+PLACE = "place"  # the type of a place: where files go that belong to no project (D52)
+
+
+def is_place(type_: str | None) -> bool:
+    return (type_ or "").casefold() == PLACE
 
 
 class ProjectError(MagnetError):
@@ -62,6 +67,10 @@ class ProjectView:
     archived: bool
     paths: list[str]  # primary first
     aliases: list[tuple[str, str]]  # kind, value
+
+    @property
+    def place(self) -> bool:
+        return is_place(self.type)
 
 
 _DOMAIN = re.compile(r"(?:[\w-]+\.)+[a-z]{2,}", re.IGNORECASE)

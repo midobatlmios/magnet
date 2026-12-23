@@ -4,7 +4,7 @@
 {% block main %}
 <div class="head">
   <div><h1>{{ project.name }}</h1>
-  <p class="muted">{% if project.archived %}Archived. {% endif %}{% if project.stage %}{{ project.stage }}. {% endif %}{% if project.type %}{{ project.type }}. {% endif %}Last activity: {{ last|when }}.</p>
+  <p class="muted">{% if project.archived %}Archived. {% endif %}{% if project.stage %}{{ project.stage }}. {% endif %}{% if project.place %}A place, not a project. {% elif project.type %}{{ project.type }}. {% endif %}Last activity: {{ last|when }}.</p>
   {% if project.description %}<p>{{ project.description }}</p>{% endif %}</div>
   <p><a href="#edit">Edit</a></p>
 </div>
@@ -41,7 +41,7 @@
 {% endif %}
 
 <h2 id="edit">Folders and other names</h2>
-<p class="muted small">Files in these folders belong to the project. The other names (a short form, a web domain, a repository address) help Magnet to recognise it.</p>
+<p class="muted small">Files in these folders belong to {{ project.name }}. The other names (a short form, a web domain, a repository address) help Magnet to recognise it.</p>
 <form method="post" action="{{ here }}"><input type="hidden" name="csrf" value="{{ csrf }}">
 <table>
   {% for path in project.paths %}
@@ -58,12 +58,13 @@
 <form class="row" method="post" action="{{ here }}"><input type="hidden" name="csrf" value="{{ csrf }}">
   <input class="grow" name="add_alias" aria-label="Another name" placeholder="Another name, short form, domain or repository address" required> <button>Add name</button></form>
 
-<h2>About the project</h2>
+<h2>About {{ project.name }}</h2>
 <form method="post" action="{{ here }}"><input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="field"><label for="name">Name</label><input id="name" name="name" value="{{ project.name }}" required></div>
   <div class="field"><label for="stage">Stage</label><input id="stage" name="stage" value="{{ project.stage or "" }}" maxlength="40" placeholder="Idea, Active, Paused, Shipped"></div>
-  <div class="field"><label for="type">Type</label><input id="type" name="type" value="{{ project.type or "" }}" maxlength="40" placeholder="code, design, research"></div>
+  <div class="field"><label for="type">Type</label><input id="type" name="type" value="{{ "" if project.place else project.type or "" }}" maxlength="40" placeholder="code, design, research"></div>
   <div class="field"><label for="description">Description</label><textarea id="description" name="description" rows="2">{{ project.description or "" }}</textarea></div>
+  <div class="field"><span></span><label><input type="checkbox" name="place" value="1"{% if project.place %} checked{% endif %}> A place, not a project: its name in a window title says nothing</label></div>
   <div class="field"><span></span><label><input type="checkbox" name="archived" value="1"{% if project.archived %} checked{% endif %}> Archived: no new files are linked to it</label></div>
   <button class="main">Save</button>
 </form>
