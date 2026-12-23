@@ -3,10 +3,23 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0, M1, M2, M4 and M5 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1 done
-**Next up:** M6.2 (missing files and hash fallback). GATE M3 still needs files with a known project: answers in the inbox now count for it
+**Current position:** M0, M1, M2, M4 and M5 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1 and M6.2 done
+**Next up:** M6.3 (cross-volume "probable" matching). GATE M3 still needs files with a known project: answers in the inbox now count for it
 
 ---
+
+### 2026-12-23 — M6.2 Missing files and content hashes
+- **Missing files.** Files marked missing are looked for again by their ID, at each start and once a day. A folder that is moved away or deleted is noticed within about 20 seconds, not at the next rescan. A drive that is not connected, or a folder Windows does not let us list, no longer makes its files "missing".
+- **Content hashes.** In the background every file gets a SHA-256, or a partial one above 512 MB. It is what M6.3 will recognise a file by on another drive. Rules in D57. `magnet status` shows how many are done and how many wait.
+- **Found by measuring:** Windows does not let you rename a folder while a file in it is being read. So large files (over 16 MB) are only read when nobody is at the PC.
+- **Found by a test:** a file that grows while it is read would never have ended. Reading now stops at the recorded size.
+- On the real data (read only, nothing changed): of 3,720 missing files with an ID, 3,662 no longer exist, 17 are in the Recycle Bin and 41 are in folders that are not watched. None is in a followed place, so the first search will find nothing.
+- Files changed: backend/magnet/files/{hashing,metadata,preview}.py, backend/magnet/engine/{hashes,reconcile,pipeline,engine,health,status_report}.py, backend/magnet/core/{background,config}.py, backend/magnet/collectors/rescan.py, backend/magnet/database/repositories/files.py, tests, docs/*
+- Tests: **1,547 passed** (37 new), ruff, mypy and import contracts clean, coverage 95 %, core modules 97 %. The PC went into standby during the run; the search speed test failed because of that, and passed when repeated.
+- Cost: about 600 files and 1.15 s of CPU per minute while there is work (measured on 3,000 invented files), so about 20 to 25 minutes for the 12,900 files here, then almost nothing.
+- Gate status: unchanged.
+- Known limits: a large file that arrives and leaves again before the PC was left alone for a minute has no hash. A file changed in a project folder that is not watched keeps no new hash. A watched USB disk that is unplugged and plugged in again is no longer watched live until Magnet restarts, only by the scan every 15 minutes (read in the code, not tried). Not running on the real data yet: Magnet needs a restart.
+- Next: M6.3 — cross-volume "probable" matching.
 
 ### 2026-12-23 — GATE M5 signed off; M6.1 Path reconciliation
 - **GATE M5 signed off by the user.**
@@ -17,7 +30,7 @@ Never claim a feature works without a test that shows it.
 - Files changed: backend/magnet/engine/{reconcile,pipeline,engine,status_report}.py, backend/magnet/files/identity.py, backend/magnet/collectors/rescan.py, backend/magnet/database/repositories/files.py, tests, docs/*
 - Tests: **1,510 passed** (26 new), ruff, mypy and import contracts clean, coverage 95 %, core modules 97 %. With real files: moved to a project folder while Magnet runs and while it is off, renamed and moved at once, folder of origin deleted, names with accents and Japanese.
 - Gate status: GATE M3 open. For GATE M6: "same-volume moves and renames are recovered in tests" is met.
-- Known limits: nothing is found on FAT or exFAT (USB sticks). A whole folder that is moved out or deleted is only noticed at the next rescan (up to 15 minutes). In a project folder that is not watched, changes to a file are not recorded, only that it has left. Files marked missing before this version are not looked for again (M6.2). Not running on the real data yet: Magnet needs a restart.
+- Known limits: nothing is found on FAT or exFAT (USB sticks). A whole folder that is moved out or deleted is only noticed at the next rescan (up to 15 minutes). In a project folder that is not watched, changes to a file are not recorded, only that it has left. Files marked missing before this version are not looked for again (M6.2). Running on the real data since 2026-12-23 (user OK): clean stop after 1.5 s, up again after 6 s, healthy, 16,616 files before and after. No real move has happened there yet.
 - Smart App Control is off for now (user): noted at M6.8, which must be checked with it on.
 - Next: M6.2 — missing files and hash fallback.
 

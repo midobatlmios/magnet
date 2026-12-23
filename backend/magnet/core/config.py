@@ -81,6 +81,8 @@ class Settings(BaseSettings):
     dedup_window_s: float = Field(default=2.0, ge=0.5, le=30.0)
     # Spec §5.3: periodic rescan of watched folders.
     rescan_interval_s: float = Field(default=900.0, ge=60.0, le=86_400.0)
+    # Spec §5.4: larger files get a hash of three pieces only.
+    hash_partial_over_mb: int = Field(default=512, ge=16, le=1_000_000)
     # Spec §5.6: a decision is automatic from this score and this lead over the next
     # project; below the last one nothing is even a guess.
     auto_min_score: float = Field(default=0.60, ge=0.0, le=1.0)

@@ -49,6 +49,7 @@ LABELS = {
     "stability_gate": "stability gate",
     "downloads": "download tracker",
     "pipeline": "file pipeline",
+    "hashes": "file hashes",
     "retention": "title retention",
     "web": "web page",
     "tray": "tray icon",
@@ -195,6 +196,9 @@ def _component_detail(key: str, c: dict[str, Any]) -> str:
                 f"{n('deleted')} deleted | "
                 f"{n('excluded')} excluded | {n('paused')} dropped while paused"
             )
+        case "hashes":
+            busy = f" | {n('postponed')} times postponed (PC busy)" if c.get("postponed") else ""
+            return f"{n('hashed')} hashed | {n('waiting')} waiting{busy}"
         case "retention":
             if c.get("last_run_ms") is None:
                 return "not run yet"

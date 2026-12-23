@@ -13,20 +13,25 @@ which Magnet only *looks for* projects do not count: that can be the whole home 
 
 This runs inside the write command, so it judges the record as it is at that moment. One
 lookup takes under a millisecond and opens the file for its attributes only.
+
+Files that are already marked missing are looked for again at each start and once a day
+(M6.2): one can turn up in a project folder that nobody watches, or in one that was not a
+project's folder when the file went there.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import PureWindowsPath
 
-from sqlalchemy import select
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from magnet.collectors.downloads import is_temp_name
 from magnet.collectors.file_watcher import DEFAULT_SKIP_DIRS, IGNORED_NAMES
 from magnet.collectors.known_folders import is_within
-from magnet.database.models import FileEventSource, FileRow, ProjectPathRow
+from magnet.database.models import FileEventSource, FileRow, FileStatus, ProjectPathRow
 from magnet.database.repositories import files as repo
 from magnet.files.identity import path_of, real_path, volume_serial_from_db
 from magnet.privacy.redaction import PrivacyFilter
@@ -39,6 +44,15 @@ Locate = Callable[[int, bytes, str], str | None]  # volume serial, file ID, wher
 def project_paths(session: Session) -> list[str]:
     """The folders of all registered projects."""
     return list(session.scalars(select(ProjectPathRow.path).order_by(ProjectPathRow.id)))
+
+
+@dataclass(frozen=True, slots=True)
+class Gone:
+    """What became of the files at a path that was reported as gone."""
+
+    known: bool  # False: no file was recorded as present there
+    followed: tuple[int, ...] = ()  # found in another place
+    missing: int = 0
 
 
 class Reconciler:
@@ -55,16 +69,16 @@ class Reconciler:
         self._locate = locate
         self._real = real
 
-    def gone(self, session: Session, path: str, ts: int, source: FileEventSource) -> list[int]:
-        """``path`` was reported as gone: follow its file, or mark it missing.
-
-        Returns the files that were found in another place.
-        """
-        followed = []
-        for row in repo.present_at(session, path):
-            place = self._find(session, row)
+    def gone(self, session: Session, path: str, ts: int, source: FileEventSource) -> Gone:
+        """``path`` was reported as gone: follow its file, or mark it missing."""
+        followed, missing = [], 0
+        rows = repo.present_at(session, path)
+        for row in rows:
+            identity = (row.volume_serial, row.file_id_128, row.current_path)
+            place = self._find(*identity, lambda: project_paths(session))
             if place is None:
                 repo.mark_missing(session, row, ts, source)
+                missing += 1
             elif repo.path_key(place) != row.path_key:
                 facts = repo.FileFacts(
                     path=place,
@@ -75,17 +89,37 @@ class Reconciler:
                 repo.record_moved(session, row.current_path, facts, FileEventSource.RECONCILE)
                 followed.append(row.id)
             # else: it is still there. The report was about a file it has replaced, or is old.
-        return followed
+        return Gone(bool(rows), tuple(followed), missing)
 
-    def _find(self, session: Session, row: FileRow) -> str | None:
-        if row.volume_serial is None or row.file_id_128 is None:
+    def found_again(self, db: Engine) -> list[str]:
+        """Where files that are marked missing are now, if Magnet follows that place.
+
+        Reads what it needs first: nothing stays open during the thousands of lookups.
+        """
+        with Session(db) as session:
+            rows = session.execute(
+                select(FileRow.volume_serial, FileRow.file_id_128, FileRow.current_path).where(
+                    FileRow.status == FileStatus.MISSING, FileRow.file_id_128.is_not(None)
+                )
+            ).all()
+            projects = project_paths(session)
+        places = (self._find(*row, lambda: projects) for row in rows)
+        return [place for place in places if place is not None]
+
+    def _find(
+        self,
+        volume_serial: int | None,
+        file_id: bytes | None,
+        last_path: str,
+        projects: Callable[[], Sequence[str]],
+    ) -> str | None:
+        if volume_serial is None or file_id is None:
             return None  # its identity could not be read when it was recorded
-        serial = volume_serial_from_db(row.volume_serial)
-        found = self._locate(serial, row.file_id_128, row.current_path)
+        found = self._locate(volume_serial_from_db(volume_serial), file_id, last_path)
         if found is None:
             return None
-        for folders in (self._watched, project_paths(session)):
-            inside = self._below(found, folders)
+        for folders in (lambda: self._watched, projects):
+            inside = self._below(found, folders())
             if inside is not None:  # a watched folder decides, also for a project in it
                 return self._if_followed(*inside)
         return None

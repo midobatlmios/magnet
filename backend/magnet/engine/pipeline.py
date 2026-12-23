@@ -16,6 +16,8 @@ transaction (step 8), with the file's first decision when ``attribute`` is given
 logged and leaves the file recorded without it.
 
 A file that is gone from its path is looked for by its ID first (``reconcile.py``, M6.1).
+Windows reports a folder that is moved away or deleted as one path; ``rescan`` is asked to
+look at the files that were in it.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from magnet.core.observations import FileEventKind, FileObservation
 from magnet.database.models import FileEventSource, FileEventType, OriginSource
 from magnet.database.repositories import files as repo
 from magnet.database.write_queue import WriteQueue
-from magnet.engine.reconcile import Locate, Reconciler
+from magnet.engine.reconcile import Gone, Locate, Reconciler
 from magnet.files.identity import FileIdentity, get_identity, path_of
 from magnet.files.metadata import FileMetadata, read_metadata
 from magnet.origin.exif import ExifInfo, read_exif
@@ -49,6 +51,7 @@ _SOURCES = {
     "rescan": FileEventSource.RESCAN,
     "startup": FileEventSource.STARTUP,
     "baseline": FileEventSource.STARTUP,
+    "reconcile": FileEventSource.RECONCILE,
 }
 _KINDS = {
     FileEventKind.CREATED: FileEventType.CREATED,
@@ -85,6 +88,7 @@ class FilePipeline:
         zone: Callable[[str], ZoneInfo | None] = read_zone_identifier,
         exif: Callable[[str], ExifInfo | None] = read_exif,
         locate: Locate = path_of,
+        rescan: Callable[[str], object] | None = None,
         attribute: Callable[[Session, int], object] | None = None,
     ) -> None:
         self._queue = queue
@@ -97,7 +101,8 @@ class FilePipeline:
         self._zone = zone
         self._exif = exif
         self._attribute = attribute
-        self._reconciler = Reconciler(
+        self._rescan = rescan
+        self.reconciler = Reconciler(
             [str(f.path) for f in watch_roots(folders)], privacy, locate=locate
         )
         self.stats = PipelineStats()
@@ -165,15 +170,15 @@ class FilePipeline:
 
         return self._queue.submit(store)
 
-    def _gone(self, s: Session, path: str, ts: int, source: FileEventSource) -> list[int]:
-        followed = self._reconciler.gone(s, path, ts, source)
-        for file_id in followed:
+    def _gone(self, s: Session, path: str, ts: int, source: FileEventSource) -> Gone:
+        result = self.reconciler.gone(s, path, ts, source)
+        for file_id in result.followed:
             self._index(s, file_id)
-        if followed:
-            self.stats.followed += len(followed)
-        else:
-            self.stats.deleted += 1
-        return followed
+        self.stats.followed += len(result.followed)
+        self.stats.deleted += result.missing
+        if not result.known and self._rescan is not None and repo.any_present_in(s, path):
+            self._rescan(path)
+        return result
 
     def _index(self, s: Session, file_id: int) -> None:
         try:

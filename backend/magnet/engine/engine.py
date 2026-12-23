@@ -15,8 +15,8 @@ Start order (each step relies on the ones before it):
 9. timers: housekeeping (pause markers, abandoned downloads, CLI commands), heartbeat, and
    title retention (M1.22: once at start, then hourly), activity sessions (M3.5: once at
    start, then every 5 minutes), files missing from the search index (M4.1: once at
-   start, then hourly), and the health snapshot in ``status.json`` read by
-   ``magnet status`` (M1.23, every 10 s).
+   start, then hourly), content hashes (M6.2: a little every minute), and the health
+   snapshot in ``status.json`` read by ``magnet status`` (M1.23, every 10 s).
 
 ``stop()`` runs in reverse; every step is guarded so one failing part cannot
 leave the others running or the lock held. A clean stop is recorded last.
@@ -69,6 +69,7 @@ from magnet.engine import health
 from magnet.engine.commands import CommandInbox
 from magnet.engine.decisions import LiveAttribution
 from magnet.engine.forget import forget
+from magnet.engine.hashes import HASH_INTERVAL_S, HashJob
 from magnet.engine.inputs import attribution_settings, load_projects
 from magnet.engine.pipeline import FilePipeline
 from magnet.engine.reconcile import project_paths
@@ -138,6 +139,7 @@ class EngineParts:
     privacy: PrivacyFilter | None = None
     pause: PauseControl | None = None
     attribution: LiveAttribution | None = None
+    hashes: HashJob | None = None
     # What runs beside the engine (the web page, the tray): name → its health now.
     companions: dict[str, Callable[[], dict[str, Any]]] = field(default_factory=dict)
 
@@ -251,6 +253,18 @@ class MagnetEngine:
                     run_immediately=True,
                 ).start()
             )
+            p.hashes = HashJob(
+                p.db,
+                p.queue,
+                p.privacy,
+                self.clock,
+                partial_over_mb=s.hash_partial_over_mb,
+                pause=p.pause,
+                idle_ms=self._input_api.idle_ms if self._input_api is not None else None,
+            )
+            p.threads.append(
+                PeriodicThread(p.hashes.run, HASH_INTERVAL_S, name="magnet-hashes").start()
+            )
             p.threads.append(
                 PeriodicThread(
                     self._log_footprint,
@@ -298,8 +312,10 @@ class MagnetEngine:
             p.folders,
             pause=p.pause,
             history=p.history,
+            rescan=self._rescan,
             attribute=p.attribution,
         )
+        reconciler, db = p.pipeline.reconciler, p.db
         p.tracker = DownloadTracker()
         p.gate = StabilityGate(
             p.pipeline.handle,
@@ -318,6 +334,7 @@ class MagnetEngine:
             privacy=p.privacy,
             interval_s=s.rescan_interval_s,
             followed=known.project_folders,
+            lost=lambda: reconciler.found_again(db),
         )
         p.processor = FileEventProcessor(
             roots, self._into_tracker, self.clock, request_rescan=p.rescanner.request
@@ -401,6 +418,10 @@ class MagnetEngine:
             return  # file chain not started (or already torn down)
         for out in p.tracker.process(obs):
             p.gate.submit(out)
+
+    def _rescan(self, folder: str) -> None:
+        if self.parts.rescanner is not None:
+            self.parts.rescanner.request(folder)
 
     def _marker(self, event: ContextEvent) -> None:
         if self.parts.sink is not None:
@@ -532,6 +553,8 @@ class MagnetEngine:
         steps: list[tuple[str, Callable[[], object]]] = []
         if p.hooks is not None:
             steps.append(("hooks", p.hooks.stop))
+        if p.hashes is not None:
+            steps.append(("hashes", p.hashes.cancel))
         for t in reversed(p.threads):
             steps.append((f"thread {id(t)}", t.stop))
         steps += self._file_stops()

@@ -219,7 +219,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 ## M6 — Reliability and release (spec §5.4, §9, §13)
 
 - [x] **M6.1 Path reconciliation** — same-volume move/rename via file ID. → `engine/reconcile.py`, `files/identity.py` `path_of`, D56.
-- [ ] **M6.2 Missing-file handling + hash fallback** — SHA-256, partial hash > 512 MB, skip OneDrive placeholders.
+- [x] **M6.2 Missing-file handling + hash fallback** — SHA-256, partial hash > 512 MB, skip OneDrive placeholders. → `files/hashing.py`, `engine/hashes.py`, `core/background.py`, `Rescanner.find_lost`, D57.
 - [ ] **M6.3 Cross-volume "probable" matching**
 - [ ] **M6.4 Optional USN journal** — only with elevation.
 - [ ] **M6.5 Integrity checks + daily backups (keep 7)**

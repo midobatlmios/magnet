@@ -23,7 +23,11 @@ and it can hold more files than everything else together.
 
 A file that was moved into a project folder that is not watched is still followed (M6.1),
 but nobody reports what happens to it there. ``check_followed`` looks after each full
-rescan whether those files are still in their place.
+rescan whether those files are still in their place. ``find_lost`` is the other way round:
+at the start and once a day it looks for the files that are marked missing (M6.2).
+
+Not seeing a file is not the same as knowing that it is gone (M6.2): nothing is reported
+for a drive that is not connected, or for a folder that Windows does not let us list.
 
 What Magnet has recorded comes from a ``KnownFiles`` provider — the database in
 the engine (M1.21), an in-memory snapshot in tests.
@@ -32,7 +36,6 @@ the engine (M1.21), an in-memory snapshot in tests.
 from __future__ import annotations
 
 import os
-import sys
 import threading
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -42,6 +45,7 @@ from typing import Protocol
 from magnet.collectors.downloads import is_temp_name
 from magnet.collectors.file_watcher import DEFAULT_SKIP_DIRS, IGNORED_NAMES
 from magnet.collectors.known_folders import is_within
+from magnet.core.background import lower_thread_priority
 from magnet.core.clock import Clock
 from magnet.core.logging import get_logger
 from magnet.core.observations import FileEventKind, FileObservation
@@ -51,6 +55,8 @@ log = get_logger(__name__)
 
 FileState = tuple[int, int]  # (size, mtime_ns)
 Emit = Callable[[FileObservation], object]
+
+LOST_INTERVAL_MS = 24 * 3_600_000
 
 
 class KnownFiles(Protocol):
@@ -73,6 +79,14 @@ def _key(path: str) -> str:
     return str(PureWindowsPath(path)).casefold()
 
 
+def _is_connected(folder: str) -> bool:
+    """False if the drive of this folder is not there, for example a USB disk."""
+    try:
+        return Path(Path(folder).anchor).exists()
+    except OSError:
+        return False
+
+
 def _is_gone(path: str) -> bool:
     """False if Windows does not say: no access is not the same as no file."""
     try:
@@ -92,13 +106,16 @@ def scan_tree(
     folder: str,
     skip_dirs: Iterable[str] = DEFAULT_SKIP_DIRS,
     enter: Callable[[str], bool] = _anywhere,
+    unreadable: list[str] | None = None,
 ) -> dict[str, FileState]:
     """Every regular file under ``folder``: path -> (size, mtime_ns).
 
     Same filters as the watcher (skip-list folders, Windows' own files) plus
     temporary download names, and only folders that ``enter`` allows. Does not follow
-    symlinks or junctions. Uses ``scandir`` metadata only — no file is opened.
+    symlinks or junctions. Uses ``scandir`` metadata only — no file is opened. Folders and
+    files that are there but cannot be looked at are added to ``unreadable``.
     """
+    unreadable = [] if unreadable is None else unreadable
     skip = frozenset(s.casefold() for s in skip_dirs)
     found: dict[str, FileState] = {}
     stack = [folder] if enter(folder) else []
@@ -107,8 +124,11 @@ def scan_tree(
         try:
             with os.scandir(current) as it:
                 entries = list(it)
+        except (FileNotFoundError, NotADirectoryError):
+            continue  # vanished
         except OSError:
-            continue  # vanished or no access: nothing to report from it
+            unreadable.append(current)
+            continue
         for entry in entries:
             try:
                 if entry.is_symlink() or entry.is_junction():
@@ -126,7 +146,10 @@ def scan_tree(
                 if name in IGNORED_NAMES or is_temp_name(entry.path):
                     continue
                 st = entry.stat(follow_symlinks=False)
+            except FileNotFoundError:
+                continue
             except OSError:
+                unreadable.append(entry.path)
                 continue
             found[entry.path] = (st.st_size, st.st_mtime_ns)
     return found
@@ -175,8 +198,11 @@ def differences(
     source: str = "rescan",
 ) -> list[FileObservation]:
     """What is different on the disk from what is recorded, except for what is left out."""
+    if not _is_connected(folder):
+        return []
     enter = _anywhere if privacy is None else privacy.folder_allowed
-    on_disk = scan_tree(folder, skip_dirs, enter)
+    unreadable: list[str] = []
+    on_disk = scan_tree(folder, skip_dirs, enter, unreadable)
     found = diff(folder, on_disk, known.known_under(folder), ts, root, source)
     # What was recorded before its folder was left out is not gone, only not looked at.
     skip = frozenset(s.casefold() for s in skip_dirs)
@@ -186,6 +212,7 @@ def differences(
         for o in found
         if not skip.intersection(p.casefold() for p in PureWindowsPath(o.path).parts[above:-1])
         and (privacy is None or privacy.path_allowed(o.path))
+        and not (o.kind is FileEventKind.DELETED and any(is_within(o.path, u) for u in unreadable))
     ]
 
 
@@ -212,6 +239,7 @@ class Rescanner:
         privacy: PrivacyFilter | None = None,
         interval_s: float = 15 * 60,
         followed: Callable[[], Iterable[str]] = tuple,
+        lost: Callable[[], Iterable[str]] = tuple,
     ) -> None:
         self._roots = [str(r) for r in roots]
         self._known = known
@@ -221,6 +249,7 @@ class Rescanner:
         self._privacy = privacy  # asked at each scan: the user can change the exclusions
         self._interval = interval_s
         self._followed = followed  # folders of files to check on; may hold watched ones
+        self._lost = lost  # where files that are marked missing are now
         self._lock = threading.Lock()
         self._pending: list[str] = []
         self._wake = threading.Event()
@@ -311,14 +340,32 @@ class Rescanner:
         self._report(found)
         return len(found)
 
+    def find_lost(self) -> int:
+        """Report files that were marked missing and are in a followed place again."""
+        ts = self._clock.now_ms()
+        try:
+            found = [
+                FileObservation(
+                    ts, FileEventKind.CREATED, path, self._root_of(path), source="reconcile"
+                )
+                for path in self._lost()
+            ]
+        except Exception as exc:
+            self.stats.errors += 1
+            self.stats.last_error = f"{type(exc).__name__}: {exc}"
+            log.exception("looking for missing files failed")
+            return 0
+        self._report(found)
+        return len(found)
+
     def _gone_from_followed(self) -> list[FileObservation]:
         ts = self._clock.now_ms()
         gone: dict[str, FileObservation] = {}
         for folder in self._followed():
             if any(is_within(folder, root) for root in self._roots):
                 continue  # the rescan has looked there
-            if not Path(Path(folder).anchor).exists():
-                continue  # the drive is not connected: nothing is known about its files
+            if not _is_connected(folder):
+                continue
             for path in self._known.known_under(folder):
                 if any(is_within(path, root) for root in self._roots):
                     continue
@@ -348,8 +395,9 @@ class Rescanner:
         return self._thread is not None and self._thread.is_alive()
 
     def _run(self) -> None:
-        _background_priority()
+        lower_thread_priority()
         next_full = self._clock.now_ms() + int(self._interval * 1000)
+        next_lost = self._clock.now_ms()
         while not self._stop.is_set():
             self._wake.wait(timeout=min(self._interval, 5.0))
             self._wake.clear()
@@ -362,23 +410,6 @@ class Rescanner:
             self.run_pending()
             if full:
                 self.check_followed()
-
-
-def _background_priority() -> bool:
-    """Lower this thread's CPU and I/O priority (Windows background mode)."""
-    if sys.platform != "win32":  # pragma: no cover
-        return False
-    import ctypes
-    from ctypes import wintypes
-
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    # Types must be declared: untyped, the pseudo-handle -2 is passed as a 32-bit int
-    # and arrives as an invalid 64-bit handle (ERROR_INVALID_HANDLE) — found in M1.14.
-    k32.GetCurrentThread.restype = wintypes.HANDLE
-    k32.SetThreadPriority.argtypes = [wintypes.HANDLE, ctypes.c_int]
-    k32.SetThreadPriority.restype = wintypes.BOOL
-    thread_mode_background_begin = 0x00010000
-    if not k32.SetThreadPriority(k32.GetCurrentThread(), thread_mode_background_begin):
-        log.warning("could not lower rescan thread priority")
-        return False
-    return True
+            if self._clock.now_ms() >= next_lost:
+                self.find_lost()
+                next_lost = self._clock.now_ms() + LOST_INTERVAL_MS

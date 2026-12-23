@@ -79,6 +79,8 @@ def snapshot(
         }
     if p.pipeline is not None:
         components["pipeline"] = {"alive": True, **_stats(p.pipeline.stats)}
+    if p.hashes is not None:
+        components["hashes"] = {"alive": True, **_stats(p.hashes.stats)}
     if p.retention is not None:
         r = p.retention.last_result
         components["retention"] = {

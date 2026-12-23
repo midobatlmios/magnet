@@ -14,10 +14,12 @@ extension alone and ``placeholder`` is set.
 
 from __future__ import annotations
 
+import os
 import stat as stat_mod
 import sys
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
+from typing import BinaryIO
 
 from magnet.core.logging import get_logger
 from magnet.files.filetypes import TypeVerdict, classify
@@ -48,6 +50,7 @@ class FileMetadata:
 
 if sys.platform == "win32":
     import ctypes
+    import msvcrt
     from ctypes import wintypes
 
     _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -94,6 +97,21 @@ if sys.platform == "win32":
         finally:
             _k32.CloseHandle(handle)
 
+    def open_shared(path: str) -> BinaryIO | None:
+        """The file for reading, with full sharing; None if it can't be opened. To be
+        closed soon: its folder cannot be renamed while it is open."""
+        handle = _k32.CreateFileW(
+            path, _GENERIC_READ, _SHARE_ALL, None, _OPEN_EXISTING, _FLAG_SEQUENTIAL_SCAN, None
+        )
+        if not handle or handle == _INVALID:
+            return None
+        try:
+            fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY | os.O_NOINHERIT)
+        except OSError:
+            _k32.CloseHandle(handle)
+            return None
+        return os.fdopen(fd, "rb")  # closes the handle too
+
     def read_whole(path: str, limit: int) -> bytes | None:
         """The whole file, to show it to the user (D55); full sharing, closed at once.
         None if it cannot be read or is larger than ``limit``."""
@@ -122,6 +140,12 @@ else:  # pragma: no cover - other OSes only matter for running tests
         try:
             with Path(path).open("rb") as fh:
                 return fh.read(n)
+        except OSError:
+            return None
+
+    def open_shared(path: str) -> BinaryIO | None:
+        try:
+            return Path(path).open("rb")
         except OSError:
             return None
 

@@ -13,10 +13,11 @@ import pytest
 from magnet.collectors.rescan import (
     Rescanner,
     SnapshotKnownFiles,
-    _background_priority,
     diff,
+    differences,
     scan_tree,
 )
+from magnet.core.background import lower_thread_priority
 from magnet.core.clock import FakeClock, SystemClock
 from magnet.core.config import load_settings
 from magnet.core.errors import ConfigError
@@ -275,7 +276,7 @@ def test_thread_runs_requests_and_periodic_full_scans(root: Path) -> None:
 @pytest.mark.windows
 def test_background_priority_applies() -> None:
     result: list[bool] = []
-    t = threading.Thread(target=lambda: result.append(_background_priority()))
+    t = threading.Thread(target=lambda: result.append(lower_thread_priority()))
     t.start()
     t.join()
     assert result == [True]
@@ -368,3 +369,63 @@ def test_a_full_rescan_also_checks_followed_files(root: Path, tmp_path: Path) ->
     finally:
         rescanner.stop()
     assert out and out[0].path == str(gone)
+
+
+# ------------------------------------------------------------------ not seen is not gone (M6.2)
+
+
+def test_a_drive_that_is_not_connected_loses_nothing(tmp_path: Path) -> None:
+    known = SnapshotKnownFiles({r"?:\\Photos\\a.jpg": (1, 1)})
+    assert differences(r"?:\\Photos", known, T0, r"?:\\Photos") == []
+
+
+def test_what_windows_does_not_show_is_not_gone(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed, seen = write(root / "closed" / "deep" / "a.txt"), write(root / "open" / "b.txt")
+    known = snapshot(root)
+    seen.unlink()
+    real = os.scandir
+
+    def scandir(path: str) -> object:
+        if Path(path).name == "closed":
+            raise PermissionError(13, "Access is denied")
+        return real(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    out = differences(str(root), known, T0, str(root))
+    assert [(o.kind, o.path) for o in out] == [(D, str(seen))]
+    assert closed.exists()
+
+
+def test_missing_files_that_are_back_are_reported(root: Path, tmp_path: Path) -> None:
+    out: list[FileObservation] = []
+    here, there = str(root / "sub" / "a.pdf"), str(tmp_path / "work" / "b.pdf")
+    rescanner = Rescanner(
+        [root], SnapshotKnownFiles(), out.append, FakeClock(T0), lost=lambda: [here, there]
+    )
+    assert rescanner.find_lost() == 2
+    assert out == [
+        FileObservation(T0, C, here, str(root), source="reconcile"),
+        FileObservation(T0, C, there, there, source="reconcile"),
+    ]
+
+
+def test_missing_files_are_looked_for_at_the_start(root: Path) -> None:
+    calls: list[int] = []
+
+    def lost() -> list[str]:
+        calls.append(1)
+        raise RuntimeError("locked")
+
+    rescanner = Rescanner(
+        [root], SnapshotKnownFiles(), lambda _o: None, SystemClock(), interval_s=0.05, lost=lost
+    ).start()
+    try:
+        end = time.monotonic() + 10
+        while rescanner.stats.scans < 3 and time.monotonic() < end:
+            time.sleep(0.02)
+    finally:
+        rescanner.stop()
+    assert calls == [1]  # once, and then only after a day
+    assert rescanner.stats.last_error == "RuntimeError: locked"

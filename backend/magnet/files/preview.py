@@ -1,8 +1,9 @@
 """Files a browser can show: pictures and PDFs (D55).
 
-The only place where Magnet reads more of a file than its first bytes, and only when the
-user looks at it. The bytes go to the user's own browser page and nowhere else: they are
-not stored, not logged and not used for any decision.
+Apart from the fingerprints (``hashing.py``), the only place where Magnet reads more of a
+file than its first bytes, and only when the user looks at it. The bytes go to the user's
+own browser page and nowhere else: they are not stored, not logged and not used for any
+decision.
 """
 
 from __future__ import annotations

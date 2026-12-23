@@ -7,6 +7,7 @@ SQLite are all real. Nothing touches the user's real folders.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import sys
@@ -390,6 +391,66 @@ def test_a_moved_file_keeps_its_record(
         "off.txt": [created, moved],
         "renamed-off.txt": [created, moved],
     }
+
+
+@pytest.mark.windows
+def test_whole_folders_that_leave_and_files_that_come_back(
+    settings: Settings,
+    home: dict[str, Path],
+    windows: FakeWindowApi,
+    db: Callable[[], Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """M6.2: Windows reports a folder as one path; a missing file is looked for at the start.
+    Every file gets a content hash, and a missing one keeps it."""
+    monkeypatch.setattr("magnet.engine.engine.HASH_INTERVAL_S", 0.2)
+    monkeypatch.setattr("magnet.engine.hashes.QUIET_MS", 0)
+    monkeypatch.setattr("magnet.engine.hashes.BUSY", 2.0)
+    outside, project = settings.data_dir.parent / "outside", settings.data_dir.parent / "atlas"
+    outside.mkdir()
+    project.mkdir()
+    folder = home["downloads"] / "photos"
+
+    def state(name: str) -> tuple[str, FileStatus, str | None] | None:
+        row = file_row(db, name)
+        return None if row is None else (row.current_path, row.status, row.sha256)
+
+    def hashed(name: str) -> bool:
+        found = state(name)
+        return found is not None and found[2] == hashlib.sha256(name.encode()).hexdigest()
+
+    def gone(name: str) -> bool:
+        found = state(name)
+        return found is not None and found[1] is FileStatus.MISSING
+
+    engine = make_engine(settings, home, windows).start()
+    try:
+        folder.mkdir()
+        for name in ("a.txt", "b.txt"):
+            (folder / name).write_bytes(name.encode())
+        assert wait_for(lambda: hashed("a.txt") and hashed("b.txt"))
+        folder.rename(outside / "photos")
+        assert wait_for(lambda: gone("a.txt") and gone("b.txt"))
+    finally:
+        engine.stop()
+
+    (outside / "photos" / "a.txt").rename(project / "a.txt")
+    with db() as s, s.begin():
+        row = ProjectRow(name="Atlas", created_at=1, updated_at=1)
+        s.add(row)
+        s.flush()
+        s.add(ProjectPathRow(project_id=row.id, path=str(project)))
+    engine = make_engine(settings, home, windows).start()
+    try:
+        back = (str(project / "a.txt"), FileStatus.PRESENT)
+        assert wait_for(lambda: (state("a.txt") or ())[:2] == back)
+    finally:
+        engine.stop()
+    assert gone("b.txt") and hashed("a.txt") and hashed("b.txt")
+    with db() as s:
+        last = s.scalars(select(FileEventRow).order_by(FileEventRow.id.desc())).first()
+    assert last is not None
+    assert (last.event_type, last.source) == (FileEventType.MOVED, FileEventSource.RECONCILE)
 
 
 def test_restart_catches_up_and_respects_exclusions_and_pause(

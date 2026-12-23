@@ -24,7 +24,7 @@ from magnet.database.models import (
 from magnet.database.repositories import files as repo
 from magnet.database.write_queue import WriteQueue
 from magnet.engine.pipeline import FilePipeline
-from magnet.engine.reconcile import Reconciler
+from magnet.engine.reconcile import Gone, Reconciler
 from magnet.files.identity import get_identity, path_of, real_path
 from magnet.privacy.exclusions import ExclusionRule, ExclusionSet
 from magnet.privacy.redaction import PrivacyFilter
@@ -115,7 +115,7 @@ def test_a_file_in_a_followed_place_keeps_its_record(
     a = record(session)
     before = session.get_one(FileRow, a).public_id
     volume.at[number(1)] = new
-    assert make(volume).gone(session, OLD, T0 + 5, W) == [a]
+    assert make(volume).gone(session, OLD, T0 + 5, W) == Gone(True, (a,))
     assert state(session, a) == (new, FileStatus.PRESENT)
     assert last_event(session, a) == (FileEventType.MOVED, OLD, new, R, T0 + 5)
     row = session.get_one(FileRow, a)
@@ -143,7 +143,7 @@ def test_anywhere_else_it_is_missing_and_the_place_is_not_stored(
     if new is not None:
         volume.at[number(1)] = new
     rules = (("path", rf"{DESKTOP}\Private"), ("path", rf"{ATLAS}\secret"))
-    assert make(volume, *rules).gone(session, OLD, T0 + 5, W) == []
+    assert make(volume, *rules).gone(session, OLD, T0 + 5, W) == Gone(True, missing=1)
     assert state(session, a) == (OLD, FileStatus.MISSING)
     assert last_event(session, a) == (FileEventType.DELETED, OLD, None, W, T0 + 5)
 
@@ -154,25 +154,25 @@ def test_a_watched_folder_decides_for_a_project_inside_it(session: Session, volu
     session.add(ProjectPathRow(project_id=1, path=skipped))
     a = record(session)
     volume.at[number(1)] = rf"{skipped}\plan.pdf"
-    assert make(volume).gone(session, OLD, T0 + 5, W) == []
+    assert make(volume).gone(session, OLD, T0 + 5, W) == Gone(True, missing=1)
     assert state(session, a) == (OLD, FileStatus.MISSING)
 
 
 def test_a_file_without_identity_is_missing(session: Session, volume: Volume) -> None:
     a = record(session, n=None)
-    assert make(volume).gone(session, OLD, T0 + 5, W) == []
+    assert make(volume).gone(session, OLD, T0 + 5, W) == Gone(True, missing=1)
     assert state(session, a) == (OLD, FileStatus.MISSING)
 
 
 def test_an_unknown_path_changes_nothing(session: Session, volume: Volume) -> None:
-    assert make(volume).gone(session, OLD, T0, W) == []
+    assert make(volume).gone(session, OLD, T0, W) == Gone(False)
     assert session.scalars(select(FileEventRow)).all() == []
 
 
 def test_still_there_changes_nothing(session: Session, volume: Volume) -> None:
     a = record(session)
     volume.at[number(1)] = OLD.upper()
-    assert make(volume).gone(session, OLD, T0 + 5, W) == []
+    assert make(volume).gone(session, OLD, T0 + 5, W) == Gone(True)
     assert state(session, a) == (OLD, FileStatus.PRESENT)
     assert last_event(session, a)[0] is FileEventType.CREATED
 
@@ -186,7 +186,7 @@ def test_renamed_over_another_file_only_the_replaced_one_is_missing(
     moved = repo.FileFacts(rf"{DESKTOP}\b.txt", T0 + 2)
     repo.record_moved(session, rf"{DESKTOP}\a.txt", moved, W)
     volume.at[number(1)] = rf"{DESKTOP}\b.txt"
-    assert make(volume).gone(session, rf"{DESKTOP}\b.txt", T0 + 2, W) == []
+    assert make(volume).gone(session, rf"{DESKTOP}\b.txt", T0 + 2, W) == Gone(True, missing=1)
     assert state(session, renamed) == (rf"{DESKTOP}\b.txt", FileStatus.PRESENT)
     assert state(session, replaced) == (rf"{DESKTOP}\b.txt", FileStatus.MISSING)
 
@@ -197,11 +197,55 @@ def test_a_folder_reached_through_a_junction_keeps_its_own_name(
     a = record(session)
     volume.links[ATLAS] = r"D:\Data\atlas"
     volume.at[number(1)] = r"D:\Data\atlas\docs\plan.pdf"
-    assert make(volume).gone(session, OLD, T0 + 5, W) == [a]
+    assert make(volume).gone(session, OLD, T0 + 5, W) == Gone(True, (a,))
     assert state(session, a) == (rf"{ATLAS}\docs\plan.pdf", FileStatus.PRESENT)
 
 
+def test_missing_files_are_looked_for_again(engine: Engine, volume: Volume) -> None:
+    """Only where Magnet follows files, and without changing anything itself."""
+    with Session(engine) as s, s.begin():
+        for n, name in enumerate(("back.pdf", "binned.pdf", "deleted.pdf", "here.pdf"), start=1):
+            record(s, rf"{DOWNLOADS}\{name}", n)
+            if name != "here.pdf":
+                repo.record_deleted(s, rf"{DOWNLOADS}\{name}", T0, W)
+        record(s, rf"{DOWNLOADS}\no-id.pdf", None)
+        repo.record_deleted(s, rf"{DOWNLOADS}\no-id.pdf", T0, W)
+    back = rf"{ATLAS}\docs\back.pdf"
+    volume.at = {
+        number(1): back,
+        number(2): r"C:\$Recycle.Bin\S-1\$R1.pdf",
+        number(4): rf"{DESKTOP}\here.pdf",
+    }
+    assert make(volume).found_again(engine) == []  # no project has this folder yet
+    with Session(engine) as s, s.begin():
+        project = ProjectRow(name="Atlas", created_at=1, updated_at=1)
+        s.add(project)
+        s.flush()
+        s.add(ProjectPathRow(project_id=project.id, path=ATLAS))
+    assert make(volume).found_again(engine) == [back]
+
+
 # ------------------------------------------------------------------ in the pipeline
+
+
+def test_a_removed_folder_is_looked_at_again(engine: Engine, volume: Volume) -> None:
+    """Windows names only the folder. The files in it are found gone by a rescan."""
+    with Session(engine) as s, s.begin():
+        record(s, rf"{DOWNLOADS}\old\deep\a.txt")
+        record(s, rf"{DOWNLOADS}\older.txt", n=2)
+    asked: list[str] = []
+    queue = WriteQueue(engine).start()
+    try:
+        privacy = PrivacyFilter(ExclusionSet.from_rules(()))
+        pipe = FilePipeline(queue, privacy, [], locate=volume.locate, rescan=asked.append)
+        for name in ("old", "older.txt", "never-seen", "ol"):
+            path = rf"{DOWNLOADS}\{name}"
+            pipe.handle(FileObservation(T0 + 5, FileEventKind.DELETED, path, DOWNLOADS))
+        queue.call(lambda _s: None)
+    finally:
+        queue.stop()
+    assert asked == [rf"{DOWNLOADS}\old"]
+    assert (pipe.stats.deleted, pipe.stats.followed) == (1, 0)
 
 
 def test_the_pipeline_follows_a_file_and_search_knows_its_new_name(

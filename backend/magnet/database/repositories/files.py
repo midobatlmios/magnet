@@ -10,6 +10,8 @@ Every function here runs inside a write-queue command (one transaction). Rules:
 - Records are never deleted (spec §5.4): a deleted file becomes ``missing``.
 - ``file_events`` is append-only; ``file_origins`` keeps one row per source and
   is refreshed when a source is read again.
+- ``sha256`` belongs to the recorded size, modified time and identity: a change of one of
+  them clears it, and ``engine/hashes.py`` computes it anew. A missing file keeps its own.
 
 ``record_present`` — run for every created or modified file — uses plain SQL on
 the session's connection (same transaction) instead of ORM objects: the ORM cost
@@ -36,6 +38,7 @@ from magnet.database.models import (
     FileEventType,
     FileRow,
     FileStatus,
+    HashKind,
     OriginSource,
     new_public_id,
 )
@@ -138,7 +141,12 @@ _UPDATE_FILE = (
     "UPDATE files SET current_path = ?, path_key = ?, last_seen_at = max(last_seen_at, ?), "
     "volume_serial = coalesce(?, volume_serial), file_id_128 = coalesce(?, file_id_128), "
     "status = 'present', size = ?, file_type = ?, fs_created_at = ?, fs_modified_at = ?, "
-    "exif_capture_at = coalesce(?, exif_capture_at) WHERE id = ?"
+    "exif_capture_at = coalesce(?, exif_capture_at), "
+    # The right side of SET sees the row as it was before this update.
+    "sha256 = CASE WHEN size IS ? AND fs_modified_at IS ? AND coalesce(?, file_id_128) "
+    "IS file_id_128 THEN sha256 END, "
+    "hash_kind = CASE WHEN size IS ? AND fs_modified_at IS ? AND coalesce(?, file_id_128) "
+    "IS file_id_128 THEN hash_kind END WHERE id = ?"
 )
 _INSERT_EVENT = (
     "INSERT INTO file_events (file_id, event_type, old_path, new_path, ts, source) "
@@ -229,6 +237,7 @@ def record_present(
                 facts.fs_created_at,
                 facts.fs_modified_at,
                 facts.exif_capture_at,
+                *(facts.size, facts.fs_modified_at, facts.file_id_128) * 2,
                 file_id,
             ),
         )
@@ -347,6 +356,64 @@ def refresh_in_project_path(session: Session) -> int:
         conn.exec_driver_sql("UPDATE files SET in_project_path = ? WHERE id = ?", changes)
         session.expire_all()
     return len(changes)
+
+
+@dataclass(frozen=True, slots=True)
+class Unhashed:
+    """A present file without a content hash, as it was recorded."""
+
+    id: int
+    path: str
+    path_key: str
+    size: int
+    modified_ms: int
+
+
+def without_hash(session: Session, seen_before: int) -> list[Unhashed]:
+    """Present files that need a hash and did not change lately. Files outside projects
+    come first, then the newest. All empty files are the same: they get none."""
+    rows = session.execute(
+        select(
+            FileRow.id, FileRow.current_path, FileRow.path_key, FileRow.size, FileRow.fs_modified_at
+        )
+        .where(
+            FileRow.sha256.is_(None),
+            FileRow.status == FileStatus.PRESENT,
+            FileRow.size > 0,
+            FileRow.fs_modified_at.is_not(None),
+            FileRow.last_seen_at <= seen_before,
+        )
+        .order_by(FileRow.in_project_path, FileRow.first_seen_at.desc(), FileRow.id.desc())
+    )
+    return [
+        Unhashed(r.id, r.current_path, r.path_key, r.size or 0, r.fs_modified_at or 0) for r in rows
+    ]
+
+
+def set_hashes(session: Session, hashes: Iterable[tuple[Unhashed, str, HashKind]]) -> int:
+    """Store them, except where the file was recorded differently in the meantime."""
+    session.flush()
+    conn = session.connection()
+    stored = 0
+    for file, sha256, kind in hashes:
+        stored += conn.exec_driver_sql(
+            "UPDATE files SET sha256 = ?, hash_kind = ? "
+            "WHERE id = ? AND path_key = ? AND size = ? AND fs_modified_at = ?",
+            (sha256, kind.value, file.id, file.path_key, file.size, file.modified_ms),
+        ).rowcount
+    session.expire_all()
+    return stored
+
+
+def any_present_in(session: Session, folder: str) -> bool:
+    """True if a present file is recorded in this folder, at any depth."""
+    inside = path_key(folder.rstrip("\\/")) + "\\"
+    query = select(FileRow.id).where(
+        FileRow.status == FileStatus.PRESENT,
+        FileRow.path_key >= inside,
+        FileRow.path_key < inside[:-1] + "]",  # comes right after "\"
+    )
+    return session.scalars(query.limit(1)).first() is not None
 
 
 def present_under(session: Session, folder: str) -> dict[str, tuple[int, int]]:
