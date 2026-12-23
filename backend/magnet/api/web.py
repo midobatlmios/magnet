@@ -17,6 +17,7 @@ from magnet.api.services import Services
 from magnet.core.clock import ms_to_datetime
 from magnet.core.errors import MagnetError
 from magnet.evaluation.metrics import shown
+from magnet.files.preview import shows
 from magnet.search.parser import app_label, app_name
 
 HERE = Path(__file__).parent
@@ -112,6 +113,7 @@ class Web:
             shown=shown,
             filename=lambda path: PureWindowsPath(path).name,
             app=app,
+            shows=shows,
             query=lambda text, **more: urlencode({"q": text, **more}),
         )
 

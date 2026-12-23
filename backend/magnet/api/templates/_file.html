@@ -6,6 +6,21 @@
   {%- if file.domains %} · from {{ file.domains[0] }}{% elif file.downloaded %} · from the internet{% endif %}
 {%- endmacro %}
 
+{# The picture or PDF itself. Hidden rows do not load it; without the script the link opens it. #}
+{% macro see(file) %}
+{% set kind = file.path|shows %}
+{% if kind and file.status.value == "present" %}
+<div class="see {{ kind }}">
+  {% if kind == "image" %}
+  <a href="/files/{{ file.public_id }}/content" data-see="image" data-name="{{ file.name }}" title="See it in full"><img src="/files/{{ file.public_id }}/content" alt="{{ file.name }}" loading="lazy"></a>
+  {% else %}
+  <iframe src="/files/{{ file.public_id }}/content#navpanes=0" title="{{ file.name }}" loading="lazy" tabindex="-1"></iframe>
+  <a href="/files/{{ file.public_id }}/content" data-see="pdf" data-name="{{ file.name }}">See the whole PDF</a>
+  {% endif %}
+</div>
+{% endif %}
+{% endmacro %}
+
 {% macro gone(file) -%}
   {% if file.status.value != "present" %} <span class="warn small">not there any more</span>{% endif %}
 {%- endmacro %}
@@ -42,6 +57,7 @@
         </form>
         {{ opening(item.file, csrf) }}
       </div>
+      {{ see(item.file) }}
     </div>
   </li>
 {% endmacro %}
@@ -54,10 +70,6 @@
     <div>
       <div><span class="name">{% if n == 1 %}{{ first.name }}{% else %}{{ n }} files like {{ first.name }}{% endif %}</span></div>
       <div class="muted small">{{ first.type or "file" }} · {% if last.arrived_at|when != first.arrived_at|when %}<time title="{{ last.arrived_at|exact }}">{{ last.arrived_at|when }}</time> to {% endif %}<time title="{{ first.arrived_at|exact }}">{{ first.arrived_at|when }}</time>{% if first.app %} · in {{ first.app|app }}{% endif %}{% if first.title %}: “{{ first.title }}”{% endif %}</div>
-      <details class="why"{% if not select %} open{% endif %}><summary>Show the {{ "file" if n == 1 else n ~ " files" }}</summary>
-        {% if n > 1 %}<p class="muted small">Untick a file to leave it out of this answer.</p>{% endif %}
-        <ul class="members">{% for i in group["items"] %}<li><input type="checkbox" form="{{ id }}" name="file" value="{{ i.file.public_id }}" checked aria-label="{{ i.file.name }}"> <div><a class="path" href="/files/{{ i.file.public_id }}">{{ i.file.name }}</a>{{ gone(i.file) }}<div class="muted small">{{ meta(i.file) }}</div>{% if i.explanation %}<div class="muted small">{{ i.explanation[0] }}</div>{% endif %}</div></li>{% endfor %}</ul>
-      </details>
       <div class="row act">
         <form class="row" id="{{ id }}" method="post" action="/inbox/answer" data-answer>
           <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -66,6 +78,10 @@
         </form>
         {{ opening(first, csrf, "Open the newest") }}
       </div>
+      <details class="why" data-files{% if not select %} open{% endif %}><summary>Show the {{ "file" if n == 1 else n ~ " files" }}</summary>
+        {% if n > 1 %}<p class="muted small">Untick a file to leave it out of this answer.</p>{% endif %}
+        <ul class="members">{% for i in group["items"] %}<li><input type="checkbox" form="{{ id }}" name="file" value="{{ i.file.public_id }}" checked aria-label="{{ i.file.name }}"> <div><a class="path" href="/files/{{ i.file.public_id }}">{{ i.file.name }}</a>{{ gone(i.file) }}<div class="muted small">{{ meta(i.file) }}</div>{% if i.explanation %}<div class="muted small">{{ i.explanation[0] }}</div>{% endif %}{{ see(i.file) }}</div></li>{% endfor %}</ul>
+      </details>
     </div>
   </li>
 {% endmacro %}

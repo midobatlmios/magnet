@@ -151,6 +151,26 @@ form:has(> table) + .row, form:has(> table) + form { margin-top: 14px; }
 .why summary { cursor: pointer; width: fit-content; max-width: 100%; }
 .why ul, ul.plain { margin: 6px 0 0; padding-left: 18px; }
 .members { list-style: none; padding: 0 !important; }
+.members:has(.see) { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.members .see img { height: 220px; width: 100%; object-fit: contain; background: var(--sunk); }
+.members .see iframe { height: 320px; }
+.see { margin: 12px 0 0; }
+.see a:has(img) { display: block; width: fit-content; max-width: 100%; cursor: zoom-in; }
+.members .see a:has(img) { width: auto; }
+.see img { display: block; max-width: 100%; max-height: 60vh; border-radius: var(--radius); }
+.see iframe { display: block; width: 100%; height: 70vh; border: 1px solid var(--line); border-radius: var(--radius); }
+.js .list > .item:not(.current) .see { display: none; }
+.viewer {
+  width: 100%; height: 100%; max-width: none; max-height: none; border: 0; padding: 10px 14px;
+  background: var(--bg); color: var(--fg);
+}
+.viewer[open] { display: flex; flex-direction: column; }
+.viewer:focus { outline: none; }
+.viewer .stage { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: safe center; }
+.viewer img { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; }
+.viewer .stage:has(img:not(.real)) { grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; }
+.viewer img.real { max-width: none; max-height: none; cursor: zoom-out; }
+.viewer iframe { width: 100%; height: 100%; border: 0; }
 .members li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; padding: 4px 0; }
 .act { margin: 10px 0 0; justify-content: space-between; }
 .act .row { margin: 0; }

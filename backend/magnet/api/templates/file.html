@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_file.html" import meta, gone as gone_mark, opening, answers %}
+{% from "_file.html" import meta, gone as gone_mark, opening, answers, see %}
 {% set file = item.file %}
 {% block title %}{{ file.name }}{% endblock %}
 {% block main %}
@@ -8,6 +8,7 @@
   <div><h1>{{ file.name }}</h1><p class="muted">{{ meta(file) }}{{ gone_mark(file) }}</p></div>
   {{ opening(file, csrf) }}
 </div>
+{{ see(file) }}
 <dl class="facts">
   <dt>Project</dt><dd>
     {%- if file.project %}{{ file.project }}{% elif item.skipped %}Left out{% elif file.reviewed %}None{% else %}Not known{% endif %}

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import re
 import secrets
 from collections.abc import Awaitable, Callable, MutableMapping
 from pathlib import Path
@@ -56,7 +57,8 @@ HEADERS: tuple[tuple[bytes, bytes], ...] = (
     (
         b"content-security-policy",
         b"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
-        b"connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+        b"connect-src 'self'; form-action 'self'; frame-src 'self'; "
+        b"frame-ancestors 'none'; base-uri 'none'",
     ),
     (b"x-frame-options", b"DENY"),
     (b"x-content-type-options", b"nosniff"),
@@ -66,6 +68,23 @@ HEADERS: tuple[tuple[bytes, bytes], ...] = (
     (b"cross-origin-opener-policy", b"same-origin"),
     (b"cache-control", b"no-store"),
 )
+
+# A file of the user, shown inside a page (D55). Nothing in it can run or load anything.
+CONTENT = re.compile(r"/files/[^/]+/content")
+_IMAGE_POLICY = b"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'"
+# The PDF viewer of a browser does not start under "default-src 'none'".
+_PDF_POLICY = (
+    b"script-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'; "
+    b"frame-ancestors 'self'"
+)
+
+
+def _headers(path: str, kind: bytes) -> list[tuple[bytes, bytes]]:
+    if not CONTENT.fullmatch(path):
+        return list(HEADERS)
+    policy = _PDF_POLICY if kind == b"application/pdf" else _IMAGE_POLICY
+    other = {b"content-security-policy": policy, b"x-frame-options": b"SAMEORIGIN"}
+    return [(name, other.get(name, value)) for name, value in HEADERS]
 
 
 def load_secret(data_dir: Path) -> bytes:
@@ -158,7 +177,8 @@ class Guard:
                 answered = True
                 names = {name for name, _ in HEADERS}
                 kept = [h for h in message.get("headers", ()) if h[0].lower() not in names]
-                message = {**message, "headers": [*kept, *HEADERS]}
+                kind = next((v for n, v in kept if n.lower() == b"content-type"), b"")
+                message = {**message, "headers": [*kept, *_headers(scope["path"], kind)]}
             await send(message)
 
         try:

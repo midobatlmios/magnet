@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from sqlalchemy import select
 from starlette.exceptions import HTTPException
 
@@ -17,6 +17,7 @@ from magnet.api.web import Form, Web
 from magnet.core.errors import MagnetError
 from magnet.database.models import FileRow, ReviewVia
 from magnet.engine import inbox
+from magnet.files import preview
 
 
 def router(web: Web) -> APIRouter:
@@ -31,6 +32,22 @@ def router(web: Web) -> APIRouter:
             except MagnetError as exc:
                 raise HTTPException(404) from exc
         return web.page(request, "file.html", item=item)
+
+    @r.get("/files/{public_id}/content")
+    def show(public_id: str) -> Response:
+        """The file itself, for a picture or a frame in one of our pages."""
+        with services.read() as session:
+            path = session.scalar(
+                select(FileRow.current_path).where(FileRow.public_id == public_id)
+            )
+        try:
+            if path is None:
+                raise MagnetError("no such file")
+            data, kind = preview.content(path)
+        except MagnetError as exc:
+            text = str(exc)
+            return PlainTextResponse(f"{text[:1].upper()}{text[1:]}.", 404)
+        return Response(data, media_type=kind)
 
     @r.post("/files/{public_id}/answer")
     def answer(request: Request, public_id: str) -> Response:

@@ -94,6 +94,28 @@ if sys.platform == "win32":
         finally:
             _k32.CloseHandle(handle)
 
+    def read_whole(path: str, limit: int) -> bytes | None:
+        """The whole file, to show it to the user (D55); full sharing, closed at once.
+        None if it cannot be read or is larger than ``limit``."""
+        handle = _k32.CreateFileW(
+            path, _GENERIC_READ, _SHARE_ALL, None, _OPEN_EXISTING, _FLAG_SEQUENTIAL_SCAN, None
+        )
+        if not handle or handle == _INVALID:
+            return None
+        try:
+            buf = ctypes.create_string_buffer(1 << 20)
+            got = wintypes.DWORD(0)
+            data = bytearray()
+            while len(data) <= limit:
+                if not _k32.ReadFile(handle, buf, len(buf), ctypes.byref(got), None):
+                    return None
+                if not got.value:
+                    return bytes(data)
+                data += memoryview(buf)[: got.value]
+            return None
+        finally:
+            _k32.CloseHandle(handle)
+
 else:  # pragma: no cover - other OSes only matter for running tests
 
     def read_head(path: str, n: int = HEAD_BYTES) -> bytes | None:
@@ -102,6 +124,13 @@ else:  # pragma: no cover - other OSes only matter for running tests
                 return fh.read(n)
         except OSError:
             return None
+
+    def read_whole(path: str, limit: int) -> bytes | None:
+        try:
+            data = Path(path).read_bytes()
+        except OSError:
+            return None
+        return data if len(data) <= limit else None
 
 
 def is_placeholder(attributes: int) -> bool:

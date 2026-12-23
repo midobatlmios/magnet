@@ -8,6 +8,14 @@ Never claim a feature works without a test that shows it.
 
 ---
 
+### 2026-12-23 — Pictures and PDFs are shown, not only named (asked for by the user)
+- Built: the current row of the inbox shows its picture or PDF, and a group shows all of its files. `V` or a click opens it over the whole window: arrows for the next one in the group, a click for the real size, Esc to close. A single file can be answered from there with the usual keys. The file's page and the accuracy check show it too. Safety rules in D55.
+- Files changed: backend/magnet/files/{preview,metadata}.py, backend/magnet/api/{security,web}.py, backend/magnet/api/routes/files.py, templates, magnet.js, magnet.css, tests/unit/test_preview.py, docs/*
+- Tests: **1,484 passed** (12 new), ruff, mypy and import contracts clean, coverage 95 %, core modules 97 %. Tried in a browser with invented pictures and a PDF of 3 pages.
+- Gate status: unchanged; GATE M5 waits for the user.
+- Known limits: HEIC and TIFF pictures, videos and Office files are not shown. After a click into a PDF the keys belong to the PDF: click the page again. Not running on the real data yet: Magnet needs a restart.
+- Next: GATE M5 (user), M6.1.
+
 ### 2026-12-23 — Everyday folder names are no hint any more (found through a question of the user)
 - **Why:** the Portfolio folder is called `project`, so any window with that word in its title (415 records, nearly all Claude and Firefox) pointed to Portfolio. Now such names are not looked for as words (D54).
 - Files changed: backend/magnet/attribution/windows.py, tests/unit/test_windows.py, docs/*

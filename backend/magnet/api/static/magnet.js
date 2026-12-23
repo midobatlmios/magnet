@@ -45,10 +45,12 @@ const pick = (row, on) => { if (box(row)) box(row).checked = on; };
 
 function go(row) {
   if (!row) return;
+  // The files of a group are shown while it is the current one.
+  document.querySelectorAll("details[data-files]").forEach((d) => { d.open = d.closest(".item") === row; });
   document.querySelectorAll(".item.current").forEach((other) => other.classList.remove("current"));
   row.classList.add("current");
   row.focus({ preventScroll: true });
-  row.scrollIntoView({ block: "nearest" });
+  row.scrollIntoView({ block: row.querySelector(".see") ? "start" : "nearest" });
 }
 
 function move(step) {
@@ -112,6 +114,71 @@ async function answer(form, button, answered) {
   else if (rows().length === 0 || (result.ok && partly)) location.reload(); // what was unticked still waits
 }
 
+// ---- a picture or PDF over the whole window
+
+const viewer = document.createElement("dialog");
+viewer.className = "viewer";
+viewer.tabIndex = -1;
+document.body.append(viewer);
+let shown = [], at = 0; // the links of the current row, and which one is shown
+
+function make(tag, values, ...inside) {
+  const made = Object.assign(document.createElement(tag), values);
+  made.append(...inside);
+  return made;
+}
+
+function see(links, which) {
+  if (!links.length) return;
+  shown = links;
+  at = (which + links.length) % links.length;
+  const link = links[at];
+  const name = link.dataset.name;
+  const isPicture = link.dataset.see === "image";
+  const body = isPicture ? make("img", { src: link.href, alt: name, title: "Click for the real size" })
+    : make("iframe", { src: link.href + "#navpanes=0", title: name });
+  if (isPicture) body.onclick = () => body.classList.toggle("real");
+  const bar = make("div", { className: "row" }, make("strong", { className: "grow path", textContent: name }));
+  const member = link.closest(".members li")?.querySelector("input");
+  if (member) {
+    const tick = make("input", { type: "checkbox", checked: member.checked });
+    tick.onchange = () => { if (tick.checked !== member.checked) member.click(); };
+    bar.append(make("label", {}, tick, "in this answer"));
+  }
+  if (links.length > 1) {
+    bar.append(make("button", { textContent: "Previous", onclick: () => see(shown, at - 1) }),
+      make("span", { className: "num", textContent: at + 1 + " of " + links.length }),
+      make("button", { textContent: "Next", onclick: () => see(shown, at + 1) }));
+  }
+  bar.append(make("button", { textContent: "Close", onclick: () => viewer.close() }));
+  viewer.replaceChildren(bar, make("div", { className: "stage" }, body));
+  if (!viewer.open) viewer.showModal();
+  viewer.focus();
+}
+viewer.addEventListener("close", () => {
+  viewer.replaceChildren();
+  current()?.focus({ preventScroll: true });
+});
+
+const links = (row) => [...row.querySelectorAll("a[data-see]")];
+document.addEventListener("click", (event) => {
+  const link = event.target.closest("a[data-see]");
+  if (!link || event.ctrlKey || event.shiftKey) return;
+  event.preventDefault();
+  const all = links(link.closest(".item"));
+  see(all, all.indexOf(link));
+});
+// A picture that is gone, too big or damaged: say so instead of showing a broken one.
+const failed = (img) => img.replaceWith(make("span", { className: "muted", textContent: "This picture cannot be shown here." }));
+document.addEventListener("error", (event) => {
+  if (event.target.matches?.(".see img, .viewer img")) failed(event.target);
+}, true);
+document.querySelectorAll(".see img").forEach((img) => { if (img.complete && img.currentSrc && !img.naturalWidth) failed(img); });
+// A PDF that has just loaded must not take the keys away from the page.
+document.addEventListener("load", (event) => {
+  if (event.target.matches?.(".see iframe") && document.activeElement === event.target) current()?.focus({ preventScroll: true });
+}, true);
+
 document.addEventListener("submit", async (event) => {
   const form = event.target;
   if (bulk && form === bulk) {
@@ -167,6 +234,25 @@ document.addEventListener("keydown", (event) => {
     escape: () => { rows().forEach((r) => pick(r, false)); showPicked(); },
     z: () => { if (last) location.href = last; },
   };
+  if (viewer.open) {
+    const member = viewer.querySelector("label input");
+    const step = { arrowright: 1, arrowleft: -1 }[key];
+    if (step) see(shown, at + step);
+    else if (key === "v") viewer.close();
+    else if (key === " " && member) member.click();
+    else if (member || !/^[1-9nx]$/.test(key) || event.repeat) return; // a group is answered from the list
+    else {
+      viewer.close();
+      row.querySelector('[data-key="' + key + '"]')?.click();
+    }
+    event.preventDefault();
+    return;
+  }
+  if (key === "v" && row && !event.repeat) {
+    event.preventDefault();
+    see(links(row), 0);
+    return;
+  }
   if (list && row && Object.hasOwn(act, key)) {
     if ((key === "enter" || key === " ") && inside.matches("a, button, summary, input")) return;
     event.preventDefault();
