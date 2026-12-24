@@ -39,6 +39,7 @@ EngineState = Literal["never_run", "running", "stopped", "not_responding"]
 DAY_MS = 86_400_000
 STALE_FACTOR = 3  # snapshot / heartbeat older than this many intervals = not responding
 WRITER_BACKLOG_WARN = 1_000
+GO_BACK = "to go back to the last backup, exit Magnet and run: magnet db restore"
 
 LABELS = {
     "writer": "database writer",
@@ -51,6 +52,8 @@ LABELS = {
     "pipeline": "file pipeline",
     "hashes": "file hashes",
     "retention": "title retention",
+    "database_file": "database file",
+    "backups": "database backups",
     "web": "web page",
     "tray": "tray icon",
 }
@@ -70,6 +73,7 @@ class DbFacts:
     last_clean_stop_ms: int | None = None
     files: int = 0
     files_missing: int = 0
+    files_moved: int = 0  # probably, to another drive
     files_baseline: int = 0
     file_events_24h: int = 0
     last_file_event_ms: int | None = None
@@ -124,6 +128,7 @@ def read_db_facts(settings: Settings, now_ms: int) -> DbFacts | None:
         facts.last_clean_stop_ms = _int(state.get("last_clean_stop_ms"))
         facts.files = one("SELECT count(*) FROM files")
         facts.files_missing = one("SELECT count(*) FROM files WHERE status = 'missing'")
+        facts.files_moved = one("SELECT count(*) FROM files WHERE status = 'moved_probable'")
         facts.files_baseline = one("SELECT count(*) FROM files WHERE baseline = 1")
         since = now_ms - DAY_MS
         facts.file_events_24h = one("SELECT count(*) FROM file_events WHERE ts >= ?", since)
@@ -198,7 +203,17 @@ def _component_detail(key: str, c: dict[str, Any]) -> str:
             )
         case "hashes":
             busy = f" | {n('postponed')} times postponed (PC busy)" if c.get("postponed") else ""
-            return f"{n('hashed')} hashed | {n('waiting')} waiting{busy}"
+            moved = f" | {n('matched')} probably moved" if c.get("matched") else ""
+            return f"{n('hashed')} hashed | {n('waiting')} waiting{moved}{busy}"
+        case "database_file":
+            if c.get("alive") is False:
+                return f"DAMAGED: {c.get('last_error')} | {GO_BACK}"
+            return "sound" if c.get("checked_ms") else "not checked yet"
+        case "backups":
+            if not c.get("kept"):
+                return "none yet"
+            size = f"{int(c.get('bytes') or 0) / 1e6:,.0f} MB"
+            return f"{n('kept')} kept ({size}) | newest {c.get('newest')}"
         case "retention":
             if c.get("last_run_ms") is None:
                 return "not run yet"
@@ -222,7 +237,10 @@ def _component_checks(snap: dict[str, Any]) -> list[Check]:
         detail = _component_detail(key, c)
         errors = int(c.get("errors") or 0) + int(c.get("failed") or 0)
         errors += int(c.get("stat_errors") or 0) + int(c.get("index_errors") or 0)
-        if c.get("alive") is False:
+        if key == "database_file":
+            level: Level = "error" if c.get("alive") is False else "ok"
+            checks.append(Check(name, level, detail))
+        elif c.get("alive") is False:
             why = detail or c.get("last_error") or "see the log"
             checks.append(Check(name, "error", f"STOPPED | {why}"))
         elif errors:
@@ -282,7 +300,9 @@ def build_report(settings: Settings, clock: Clock) -> StatusReport:
                     Check("database", "error", "heartbeat not written for minutes: writes stalled")
                 )
     if db is not None and db.error:
-        checks.append(Check("database", "error", f"cannot read: {db.error}"))
+        damaged = any(hint in db.error for hint in ("malformed", "not a database"))
+        help_ = f" | {GO_BACK}" if damaged else ""
+        checks.append(Check("database", "error", f"cannot read: {db.error}{help_}"))
     if pause.corrupt:
         checks.append(Check("pause", "warn", "pause file unreadable - recording stays paused"))
 
@@ -367,8 +387,9 @@ def format_report(r: StatusReport) -> str:
             f"  heartbeat {_ago(now, db.last_heartbeat_ms)} | "
             f"last clean stop {_ago(now, db.last_clean_stop_ms)}"
         )
+        moved = f"{db.files_moved:,} probably moved, " if db.files_moved else ""
         lines.append(
-            f"  files {db.files:,} ({db.files_missing:,} missing, "
+            f"  files {db.files:,} ({db.files_missing:,} missing, {moved}"
             f"{db.files_baseline:,} baseline) | file events last 24 h "
             f"{db.file_events_24h:,} (last {_ago(now, db.last_file_event_ms)})"
         )

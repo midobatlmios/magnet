@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import unicodedata
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, tzinfo
 from pathlib import PureWindowsPath
 from typing import Any
@@ -97,6 +97,9 @@ class FoundFile:
     domains: tuple[str, ...]
     downloaded: bool  # it came from the internet, even if from no known website
     explanation: str | None
+    # Probably the same file (M6.3). They are given without links of their own.
+    moved_to: FoundFile | None = None  # where it is now, on another drive
+    moved_from: FoundFile | None = None  # what it was before
 
 
 @dataclass(frozen=True, slots=True)
@@ -374,7 +377,26 @@ def _file(row: Row[*tuple[Any, ...]], folders: list[Folder], names: Mapping[int,
 def details(
     session: Session, ids: list[int], folders: list[Folder], names: Mapping[int, str]
 ) -> tuple[FoundFile, ...]:
-    """These files, in this order."""
+    """These files, in this order, each with the one it probably was or became."""
+    found = _details(session, ids, folders, names)
+    all_links = session.execute(
+        select(FileRow.id, FileRow.moved_to_id).where(FileRow.moved_to_id.is_not(None))
+    )
+    links = [(old, new) for old, new in all_links if new and (old in found or new in found)]
+    if links:
+        ends = {i for link in links for i in link}
+        known = found | _details(session, ends - found.keys(), folders, names)
+        for old, new in links:
+            if old in found:
+                found[old] = replace(found[old], moved_to=known[new])
+            if new in found:
+                found[new] = replace(found[new], moved_from=known[old])
+    return tuple(found[i] for i in ids)
+
+
+def _details(
+    session: Session, ids: Collection[int], folders: list[Folder], names: Mapping[int, str]
+) -> dict[int, FoundFile]:
     rows = session.execute(
         select(
             FileRow.id,
@@ -406,8 +428,7 @@ def details(
         .outerjoin(ReviewRow, _NEWEST_REVIEW)
         .where(FileRow.id.in_(ids))
     )
-    found = {row.id: _file(row, folders, names) for row in rows}
-    return tuple(found[i] for i in ids)
+    return {row.id: _file(row, folders, names) for row in rows}
 
 
 def find(

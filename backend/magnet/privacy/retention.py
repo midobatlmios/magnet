@@ -227,7 +227,8 @@ class RetentionJob:
             # A later run that changes rows tries again if a reader was busy, and SQLite
             # overwrites the log from the start after any full checkpoint.
             try:
-                empty_wal(self._db)
+                db = self._db
+                self._queue.alone(lambda: empty_wal(db))
             except Exception:
                 log.exception("wal checkpoint after retention failed")
         self.last_result, self.last_run_ms = total, now

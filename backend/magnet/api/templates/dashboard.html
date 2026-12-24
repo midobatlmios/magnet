@@ -21,7 +21,7 @@
 {% if stopped %}
 <div class="notice problem" role="alert">
   {% for c in stopped %}<p><strong>{{ c.name }}</strong>: {{ c.detail }}</p>{% endfor %}
-  {% if report.state == "running" %}<p>Restart Magnet to start it again.</p>{% endif %}
+  {% if report.state == "running" and stopped|rejectattr("name", "equalto", "database file")|list %}<p>Restart Magnet to start it again.</p>{% endif %}
 </div>
 {% endif %}
 {% for c in warnings %}<p class="notice caution">{{ c.name }}: {{ c.detail }}</p>{% endfor %}

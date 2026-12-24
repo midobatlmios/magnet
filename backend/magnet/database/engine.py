@@ -49,7 +49,9 @@ def create_db_engine(db_path: Path, *, echo: bool = False) -> Engine:
 
 def empty_wal(db: Engine) -> bool:
     """Fold the write-ahead log into the main file and empty it, so that what was deleted
-    is not left in it. Best effort: a busy reader can make it partial (False)."""
+    is not left in it. Best effort: a busy reader can make it partial (False).
+
+    It locks out the writer: while the engine runs, only through ``WriteQueue.alone``."""
     raw = db.raw_connection()  # no transaction around it: a checkpoint cannot run in one
     try:
         busy = raw.cursor().execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]

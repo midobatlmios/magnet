@@ -15,8 +15,10 @@ Start order (each step relies on the ones before it):
 9. timers: housekeeping (pause markers, abandoned downloads, CLI commands), heartbeat, and
    title retention (M1.22: once at start, then hourly), activity sessions (M3.5: once at
    start, then every 5 minutes), files missing from the search index (M4.1: once at
-   start, then hourly), content hashes (M6.2: a little every minute), and the health
-   snapshot in ``status.json`` read by ``magnet status`` (M1.23, every 10 s).
+   start, then hourly), content hashes and the files they find again on another
+   drive (M6.2, M6.3: a little every minute), the check and the backup of the database
+   (M6.5: at start, then hourly), and the health snapshot in ``status.json`` read by
+   ``magnet status`` (M1.23, every 10 s).
 
 ``stop()`` runs in reverse; every step is guarded so one failing part cannot
 leave the others running or the lock held. A clean stop is recorded last.
@@ -59,6 +61,7 @@ from magnet.core.errors import MagnetError
 from magnet.core.logging import get_logger
 from magnet.core.observations import ContextEvent, FileObservation, WindowObservation
 from magnet.database import migrate
+from magnet.database.backups import backup_dir, before_upgrade
 from magnet.database.engine import create_db_engine, empty_wal
 from magnet.database.lock import WriteLock
 from magnet.database.repositories import engine_state
@@ -71,8 +74,10 @@ from magnet.engine.decisions import LiveAttribution
 from magnet.engine.forget import forget
 from magnet.engine.hashes import HASH_INTERVAL_S, HashJob
 from magnet.engine.inputs import attribution_settings, load_projects
+from magnet.engine.moved import MoveMatcher
 from magnet.engine.pipeline import FilePipeline
 from magnet.engine.reconcile import project_paths
+from magnet.engine.safety import SAFETY_INTERVAL_S, SafetyJob
 from magnet.files.stability import StabilityGate
 from magnet.origin.screenshot import ForegroundHistory
 from magnet.privacy.pause import PauseControl
@@ -140,6 +145,8 @@ class EngineParts:
     pause: PauseControl | None = None
     attribution: LiveAttribution | None = None
     hashes: HashJob | None = None
+    moved: MoveMatcher | None = None
+    safety: SafetyJob | None = None
     # What runs beside the engine (the web page, the tray): name → its health now.
     companions: dict[str, Callable[[], dict[str, Any]]] = field(default_factory=dict)
 
@@ -195,6 +202,7 @@ class MagnetEngine:
         self._lock.acquire()  # raises LockHeldError if another engine runs
         self.started_at_ms = self.clock.now_ms()
         try:
+            before_upgrade(s.db_path, backup_dir(s.data_dir), self.started_at_ms)
             migrate.upgrade(s.db_path)
             p.db = create_db_engine(s.db_path)
             p.queue = WriteQueue(p.db).start()
@@ -231,6 +239,19 @@ class MagnetEngine:
                     run_immediately=True,
                 ).start()
             )
+            p.safety = SafetyJob(
+                p.db,
+                p.queue,
+                self.clock,
+                s.data_dir,
+                s.db_path,
+                lambda: self.settings.title_retention_days,
+            )
+            p.threads.append(
+                PeriodicThread(
+                    p.safety.run, SAFETY_INTERVAL_S, name="magnet-safety", run_immediately=True
+                ).start()
+            )
             p.sessions = SessionJob(
                 p.queue,
                 self.clock,
@@ -262,8 +283,9 @@ class MagnetEngine:
                 pause=p.pause,
                 idle_ms=self._input_api.idle_ms if self._input_api is not None else None,
             )
+            p.moved = MoveMatcher(p.db, p.queue, p.privacy, self.clock, pause=p.pause)
             p.threads.append(
-                PeriodicThread(p.hashes.run, HASH_INTERVAL_S, name="magnet-hashes").start()
+                PeriodicThread(self._hash_round, HASH_INTERVAL_S, name="magnet-hashes").start()
             )
             p.threads.append(
                 PeriodicThread(
@@ -419,6 +441,12 @@ class MagnetEngine:
         for out in p.tracker.process(obs):
             p.gate.submit(out)
 
+    def _hash_round(self) -> None:
+        if self.parts.hashes is not None:
+            self.parts.hashes.run()
+        if self.parts.moved is not None:
+            self.parts.moved.run()
+
     def _rescan(self, folder: str) -> None:
         if self.parts.rescanner is not None:
             self.parts.rescanner.request(folder)
@@ -504,6 +532,8 @@ class MagnetEngine:
             if p.retention.days != settings.title_retention_days:
                 p.retention.days = settings.title_retention_days
                 p.retention.run()
+                if p.safety is not None:
+                    p.safety.clear_titles()
         self._write_status()
 
     def exclusions_changed(self) -> None:
@@ -515,11 +545,12 @@ class MagnetEngine:
             p.privacy.update(load_exclusion_set(session))
 
     def forget(self, *, everything: bool) -> None:
-        """Delete the recorded activity, or everything (D49)."""
+        """Delete the recorded activity, or everything (D49), also from the backups (D59)."""
         with self._changing:
             p = self.parts
-            if not self._running or p.db is None:
+            if not self._running or p.db is None or p.queue is None:
                 raise MagnetError("Magnet is not running")
+            db = p.db
             if everything:
                 # The files on the disk are then as on the first day: known, not new.
                 self._restart_files(None, lambda: forget(self.write, everything=True))
@@ -527,10 +558,14 @@ class MagnetEngine:
                 forget(self.write, everything=False)
             if p.history is not None:
                 p.history.clear()
-            if p.collector is not None:
-                p.collector.start_over()
-            if not empty_wal(p.db):
-                log.warning("a reader kept the deleted rows in the log file for now")
+            try:
+                if not p.queue.alone(lambda: empty_wal(db)):
+                    log.warning("a reader kept the deleted rows in the log file for now")
+                if p.safety is not None:
+                    p.safety.start_over()
+            finally:
+                if p.collector is not None:  # last: the window in front is news from here on
+                    p.collector.start_over()
         self._write_status()
 
     def write(self, work: Callable[[Session], T]) -> T:

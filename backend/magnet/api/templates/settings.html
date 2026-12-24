@@ -108,8 +108,11 @@
 <form method="post" action="/settings/delete" data-sure="Delete it for ever? This cannot be undone.">{{ token }}
   <p><label><input type="radio" name="what" value="activity" checked> The activity: which apps and windows were in front, and the work sessions. Your files keep their projects and the reasons for them, without window titles.</label></p>
   <p><label><input type="radio" name="what" value="everything"> Everything Magnet recorded: also the list of files, where they came from, the decisions and your answers. Your projects and these settings stay. Your files themselves are never touched.</label></p>
+  <p class="muted small">Magnet's backups are deleted too, and a new one is made of what is left.</p>
   <p class="row"><label><input type="checkbox" name="sure" value="1" required> I know that this cannot be undone</label> <button class="danger">Delete</button></p>
 </form>
 {% if copies %}<p class="muted small">{{ copies }} {{ "copy" if copies == 1 else "copies" }} of the database, made for testing with <code>magnet eval snapshot</code>, {{ "is" if copies == 1 else "are" }} not deleted by this. See <code>magnet eval list</code>.</p>{% endif %}
+{% set kept = backups|default([]) %}
+{% if kept %}<p class="muted small">Once a day Magnet copies its database and keeps the last 7 copies, in <span class="path">{{ kept[-1].path.parent }}</span>. The newest is of {{ kept[-1].day }}. To go back to it, exit Magnet and run <code>magnet db restore</code>.</p>{% endif %}
 <p class="muted small">The settings are kept in <span class="path">{{ file }}</span>.</p>
 {% endblock %}

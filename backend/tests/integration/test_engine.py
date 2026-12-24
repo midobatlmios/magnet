@@ -7,13 +7,16 @@ SQLite are all real. Nothing touches the user's real folders.
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import io
 import json
+import os
 import sys
 import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -21,10 +24,11 @@ from sqlalchemy import Engine, create_engine, delete, func, select
 from sqlalchemy.orm import Session
 
 from magnet.cli import main
-from magnet.collectors.known_folders import KNOWN_FOLDER_IDS
+from magnet.collectors.known_folders import KNOWN_FOLDER_IDS, is_within
 from magnet.core.clock import SystemClock
 from magnet.core.config import Settings, load_settings
 from magnet.core.observations import ContextEvent
+from magnet.database import backups, migrate
 from magnet.database.engine import sqlite_url
 from magnet.database.lock import LockHeldError, WriteLock
 from magnet.database.models import (
@@ -43,7 +47,10 @@ from magnet.database.models import (
     ProjectRow,
 )
 from magnet.database.repositories import engine_state
+from magnet.engine import health
 from magnet.engine.engine import MagnetEngine
+from magnet.engine.pipeline import FilePipeline
+from magnet.files.identity import FileIdentity, get_identity
 from magnet.privacy.pause import PauseControl
 from tests.fakes import CODE, FIREFOX, FakeWindow, FakeWindowApi
 
@@ -535,3 +542,80 @@ def test_status_reports_running_engine_then_clean_stop(
     r = build_report(settings, clock)
     assert r.state == "stopped" and r.clean_stop is True
     assert "stopped cleanly" in format_report(r)
+
+
+@pytest.mark.windows
+def test_a_move_to_another_drive_is_probable(
+    settings: Settings,
+    home: dict[str, Path],
+    windows: FakeWindowApi,
+    db: Callable[[], Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """M6.3: Windows copies the file, with its modified time, and deletes the original.
+    The pictures folder plays the part of the other drive."""
+    monkeypatch.setattr("magnet.engine.engine.HASH_INTERVAL_S", 0.2)
+    monkeypatch.setattr("magnet.engine.hashes.QUIET_MS", 0)
+    monkeypatch.setattr("magnet.engine.hashes.BUSY", 2.0)
+    monkeypatch.setattr("magnet.engine.moved.SETTLED_MS", 0)
+
+    def identity(path: str) -> FileIdentity | None:
+        found = get_identity(path)
+        there = found is not None and is_within(path, str(home["pictures"]))
+        return replace(found, volume_serial=99) if found and there else found
+
+    monkeypatch.setattr(
+        "magnet.engine.engine.FilePipeline", partial(FilePipeline, identity=identity)
+    )
+    old, new = home["downloads"] / "plan.txt", home["pictures"] / "plan.txt"
+
+    def rows() -> dict[str, FileRow]:
+        with db() as s:
+            return {r.current_path: r for r in s.scalars(select(FileRow))}
+
+    def hashed(path: Path) -> bool:
+        found = rows().get(str(path))
+        return found is not None and found.sha256 is not None
+
+    engine = make_engine(settings, home, windows).start()
+    try:
+        old.write_bytes(b"the plan")
+        os.utime(old, (1_700_000_000, 1_700_000_000))
+        assert wait_for(lambda: hashed(old))
+        assert ctypes.windll.kernel32.CopyFileW(str(old), str(new), True)
+        assert wait_for(lambda: hashed(new))
+        old.unlink()
+        assert wait_for(lambda: rows()[str(old)].status is FileStatus.MOVED_PROBABLE)
+        assert engine.parts.moved is not None and engine.parts.moved.matched == 1
+    finally:
+        engine.stop()
+    found = rows()
+    assert found[str(old)].moved_to_id == found[str(new)].id
+    assert found[str(new)].status is FileStatus.PRESENT
+
+
+@pytest.mark.windows
+def test_the_engine_makes_backups_and_deletes_them_with_the_history(
+    settings: Settings, home: dict[str, Path], windows: FakeWindowApi, db: Callable[[], Session]
+) -> None:
+    """M6.5: also before the database gets a new layout."""
+    migrate.upgrade(settings.db_path)
+    migrate.downgrade(settings.db_path, "0013")
+    folder = backups.backup_dir(settings.data_dir)
+
+    def revisions() -> list[str | None]:
+        return [migrate.current_revision(b.path) for b in backups.backups(folder)]
+
+    engine = make_engine(settings, home, windows).start()
+    try:
+        assert revisions() == ["0013"]
+        safety = engine.parts.safety
+        assert safety is not None and wait_for(lambda: safety.stats.kept == 1)
+        assert safety.stats.problem is None and safety.stats.errors == 0
+        engine.forget(everything=True)
+        assert revisions() == [migrate.head_revision()]
+        found = health.read_status(settings.data_dir)
+        assert found is not None and found["components"]["database_file"]["alive"]
+        assert found["components"]["backups"]["kept"] == 1
+    finally:
+        engine.stop()

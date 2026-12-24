@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable, Iterator
 
 import pytest
@@ -10,6 +11,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from magnet.core.logging import correlation, get_correlation_id
+from magnet.database.engine import empty_wal
 from magnet.database.models import ContextEvent, ContextLogRow, EngineStateRow
 from magnet.database.write_queue import WriteQueue, WriterStoppedError
 
@@ -176,3 +178,72 @@ def test_cancelled_command_never_runs(engine: Engine) -> None:
 def test_bad_batch_size() -> None:
     with pytest.raises(ValueError):
         WriteQueue(None, batch_size=0)  # type: ignore[arg-type]
+
+
+# ------------------------------------------------------------------ alone (M6.5)
+
+
+def test_alone_is_between_two_transactions(wq: WriteQueue, engine: Engine) -> None:
+    """In its place in the order: what was submitted before is committed, what comes later
+    waits."""
+    seen: list[object] = []
+    hold, started = threading.Event(), threading.Event()
+
+    def first(s: Session) -> None:
+        started.set()
+        hold.wait(10)
+        insert_ctx(1)(s)
+
+    def work() -> int:
+        with engine.connect() as c:  # another connection sees only what is committed
+            seen.append(c.execute(select(func.count()).select_from(ContextLogRow)).scalar())
+        return threading.get_ident()
+
+    wq.submit(first)
+    started.wait(10)
+    wq.submit(insert_ctx(2))
+    results: list[int] = []
+    waiting = threading.Thread(target=lambda: results.append(wq.alone(work)))
+    waiting.start()
+    while wq.pending() < 2:
+        pass
+    last = wq.submit(insert_ctx(3))
+    hold.set()
+    last.result(10)
+    waiting.join(10)
+    assert seen == [2] and results == [wq.thread_id] and count(engine) == 3
+
+
+def test_alone_passes_on_a_failure_and_the_writer_lives(wq: WriteQueue, engine: Engine) -> None:
+    def work() -> None:
+        raise ValueError("no")
+
+    with pytest.raises(ValueError, match="no"):
+        wq.alone(work)
+    assert wq.call(insert_ctx(1)) and wq.stats.failed == 0
+
+
+def test_no_write_is_lost_while_the_log_is_emptied(wq: WriteQueue, engine: Engine) -> None:
+    """Most commands read before they write. A checkpoint on another thread made SQLite give
+    up on them ("database is locked")."""
+
+    def read_then_write(s: Session) -> None:
+        s.scalar(select(func.count()).select_from(ContextLogRow))
+        time.sleep(0.002)
+        s.add(ContextLogRow(ts=1, event=ContextEvent.POLL))
+
+    done = threading.Event()
+    emptied: list[bool] = []
+
+    def keep_emptying() -> None:
+        while not done.is_set():
+            emptied.append(wq.alone(lambda: empty_wal(engine)))
+
+    other = threading.Thread(target=keep_emptying)
+    other.start()
+    futures = [wq.submit(read_then_write) for _ in range(300)]
+    for f in futures:
+        f.result(30)
+    done.set()
+    other.join(10)
+    assert count(engine) == 300 and wq.stats.failed == 0 and len(emptied) > 1 and all(emptied)

@@ -14,6 +14,9 @@
     {%- if file.project %}{{ file.project }}{% elif item.skipped %}Left out{% elif file.reviewed %}None{% else %}Not known{% endif %}
     {%- if file.reviewed %} <span class="muted">(you said so)</span>{% endif %}</dd>
   <dt>{% if file.status.value == "present" %}Path{% else %}Last seen at{% endif %}</dt><dd>{{ file.path }}</dd>
+  {% if file.status.value == "moved_probable" and file.moved_to %}<dt>Probably now</dt><dd><a href="/files/{{ file.moved_to.public_id }}">{{ file.moved_to.path }}</a>{{ gone_mark(file.moved_to) }} <span class="muted">(another drive, the same content)</span></dd>{% endif %}
+  {% set old = file.moved_from|default(none) %}
+  {% if old %}<dt>Probably before</dt><dd><a href="/files/{{ old.public_id }}">{{ old.path }}</a> <span class="muted">(another drive, the same content{% if old.project %}; project {{ old.project }}{% endif %})</span></dd>{% endif %}
   <dt>{% if file.baseline %}Created{% else %}Arrived{% endif %}</dt><dd>{{ file.arrived_at|exact }}{% if file.baseline %} <span class="muted">(it was here before Magnet)</span>{% endif %}</dd>
   {% if file.app %}<dt>In front then</dt><dd>{{ file.app|app }}{% if file.title %}: “{{ file.title }}”{% endif %}</dd>{% endif %}
   {% if file.domains %}<dt>From</dt><dd>{{ file.domains|join(", ") }}</dd>{% endif %}

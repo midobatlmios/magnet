@@ -17,6 +17,7 @@ from magnet.database.models import EngineStateRow
 LAST_HEARTBEAT = "last_heartbeat_ms"
 LAST_CLEAN_STOP = "last_clean_stop_ms"
 WATCHED = "watched_folders"
+LAST_FULL_CHECK = "last_full_check_ms"
 
 
 def get(session: Session, key: str) -> str | None:
@@ -46,6 +47,15 @@ def record_heartbeat(session: Session, now_ms: int) -> None:
 
 def record_clean_stop(session: Session, now_ms: int) -> None:
     put(session, LAST_CLEAN_STOP, str(now_ms))
+
+
+def record_full_check(session: Session, now_ms: int) -> None:
+    put(session, LAST_FULL_CHECK, str(now_ms))
+
+
+def last_full_check_ms(session: Session) -> int | None:
+    """When SQLite last found nothing wrong in the whole file (M6.5)."""
+    return _int(session, LAST_FULL_CHECK)
 
 
 def record_watched(session: Session, folders: Sequence[str]) -> None:

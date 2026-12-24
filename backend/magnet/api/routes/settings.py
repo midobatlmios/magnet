@@ -18,6 +18,7 @@ from magnet.attribution.learning import learn
 from magnet.collectors.known_folders import DEFAULT_KNOWN_FOLDERS, is_within
 from magnet.core.config import Settings, settings_file
 from magnet.core.errors import MagnetError
+from magnet.database import backups
 from magnet.database.models import ExclusionKind
 from magnet.engine import learned
 from magnet.evaluation import snapshots
@@ -68,6 +69,7 @@ def router(web: Web) -> APIRouter:
             learned=sorted(shown, key=lambda x: (-x[2], x[0].value))[:LEARNED_SHOWN],
             learned_total=len(shown), standard=standard, file=settings_file(),
             copies=len(snapshots.snapshots(snapshots.FOLDER)),
+            backups=backups.backups(backups.backup_dir(s.data_dir)),
             roots=look_in, ignored=ignored, rules=excluded,
         )  # fmt: skip
 

@@ -3,10 +3,35 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0, M1, M2, M4 and M5 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1 and M6.2 done
-**Next up:** M6.3 (cross-volume "probable" matching). GATE M3 still needs files with a known project: answers in the inbox now count for it
+**Current position:** M0, M1, M2, M4 and M5 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1–M6.3 and M6.5 done
+**Next up:** M6.6 (start at login and crash watchdog). M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
 
 ---
+
+### 2026-12-23 — M6.5 Integrity checks and daily backups
+- **Checks:** a quick one at each start, a full one every week. On the real database they take 0.2 s and 0.4 s (34 MB, read only).
+- **Backups:** one a day, the last 7 stay, in `backups` in the data folder. Also one before the database gets a new layout. Each is checked before it counts.
+- **The way back:** `magnet db backups` lists them, `magnet db restore [day]` goes back to one while Magnet is off. The database until then is set aside for 7 days.
+- **Privacy, not in the spec:** old window titles are cleared in the backups too, and "Delete the history" deletes them. Rules in D59.
+- **Older mistake found and fixed** (since M1.22): emptying the log file beside the writer made SQLite drop a write that came in at that moment ("database is locked"). It happens only when old titles are cleared or history is deleted. The log of this PC shows no such pass yet, but it would have started 30 days after the first recording. Now it runs between two transactions.
+- Files changed: backend/magnet/database/{backups,write_queue,engine}.py, backend/magnet/database/repositories/engine_state.py, backend/magnet/engine/{safety,engine,health,status_report}.py, backend/magnet/privacy/retention.py, backend/magnet/cli.py, backend/magnet/api/routes/settings.py, templates, tests, docs/*
+- Tests: **1,614 passed** (32 new), ruff, mypy and import contracts clean, coverage 95 %. With real damage (an overwritten page, an index that does not match), a crash with changes only in the log file, a file in use, and the whole engine. The first full run had 2 failures: one led to the mistake above; the other was a wait of 20 s that ran out while the PC was busy, and passed in the next two runs.
+- Gate status: unchanged.
+- Known limits: **the copies are on the same disk**, so they do not help if the disk breaks or the PC is lost. About 250 MB for 7 copies here. If the database cannot be opened at all, Magnet does not start and only `magnet status` and `startup.log` say why (noted at M6.6). A later change of the tables that hold titles must also work on copies with the old layout. Not running on the real data yet: Magnet needs a restart.
+- Next: M6.6 — start at login and crash watchdog (M6.4 is optional and still open).
+
+### 2026-12-23 — M6.3 Files that probably moved to another drive
+- Built: when a file is gone and a file on another drive has the same content and the same modified time, the old record is marked "probably moved" and points to the new one. The two records stay apart; no answer is copied. Rules in D58.
+- Where it shows: the file's page ("Probably now", "Probably before"), the inbox (the old place and its project, so the question is easy to answer), the search (`--status moved`), and `magnet status`.
+- **Stricter than the spec,** which asks only for the same content: a licence text or a template is the same in many projects, so the modified time must be the same too.
+- Migration 0014 (a column and two indexes). "Delete everything" removes the links first.
+- Files changed: backend/magnet/engine/{moved,engine,health,status_report,reconcile,forget}.py, backend/magnet/database/{models.py,repositories/files.py,migrations/versions/0014_probably_moved.py}, backend/magnet/search/{query,cli}.py, backend/magnet/api/{viewer,viewer_data}.py, templates, tests, docs/*
+- Tests: **1,582 passed** (35 new), ruff, mypy and import contracts clean, coverage 95 %. One of them runs the whole engine and copies a real file the way Windows does.
+- Cost with 100,000 invented files, 20,000 of them missing: about 60 ms once a minute; the migration takes 0.25 s.
+- Gate status: for GATE M6, "cross-volume moves are matched only as probable" is met in tests.
+- Running on the real data since 2026-12-23, 21:33 (user OK): clean stop in 1.3 s, up again after 7 s, migration 0014 done, no record lost, integrity check ok, no errors. No match, as expected with one drive.
+- Known limits: **not tried with a real second drive**, because this PC has only C:; in the tests another folder plays the second drive. The new place must be in a watched folder, and the file needs its hash before it leaves (D57). A tool that sets a new modified time (`cp` without `-p`, `git clone`) gives no match. The pages are checked by tests, not by eye.
+- Next: M6.4 — optional USN journal (only with elevation), or M6.5 — integrity checks and daily backups.
 
 ### 2026-12-23 — M6.2 Missing files and content hashes
 - **Missing files.** Files marked missing are looked for again by their ID, at each start and once a day. A folder that is moved away or deleted is noticed within about 20 seconds, not at the next rescan. A drive that is not connected, or a folder Windows does not let us list, no longer makes its files "missing".
@@ -17,8 +42,9 @@ Never claim a feature works without a test that shows it.
 - Files changed: backend/magnet/files/{hashing,metadata,preview}.py, backend/magnet/engine/{hashes,reconcile,pipeline,engine,health,status_report}.py, backend/magnet/core/{background,config}.py, backend/magnet/collectors/rescan.py, backend/magnet/database/repositories/files.py, tests, docs/*
 - Tests: **1,547 passed** (37 new), ruff, mypy and import contracts clean, coverage 95 %, core modules 97 %. The PC went into standby during the run; the search speed test failed because of that, and passed when repeated.
 - Cost: about 600 files and 1.15 s of CPU per minute while there is work (measured on 3,000 invented files), so about 20 to 25 minutes for the 12,900 files here, then almost nothing.
+- Running on the real data since 2026-12-23, 21:11: clean stop in 2 s, up again after 13 s, nothing lost, no errors. The first rounds did 260 and 433 files, so the first pass takes a bit over half an hour here; 60 stored hashes compared with the files, all the same. The search for missing files found none, as expected.
 - Gate status: unchanged.
-- Known limits: a large file that arrives and leaves again before the PC was left alone for a minute has no hash. A file changed in a project folder that is not watched keeps no new hash. A watched USB disk that is unplugged and plugged in again is no longer watched live until Magnet restarts, only by the scan every 15 minutes (read in the code, not tried). Not running on the real data yet: Magnet needs a restart.
+- Known limits: a large file that arrives and leaves again before the PC was left alone for a minute has no hash. A file changed in a project folder that is not watched keeps no new hash. A watched USB disk that is unplugged and plugged in again is no longer watched live until Magnet restarts, only by the scan every 15 minutes (read in the code, not tried).
 - Next: M6.3 — cross-volume "probable" matching.
 
 ### 2026-12-23 — GATE M5 signed off; M6.1 Path reconciliation

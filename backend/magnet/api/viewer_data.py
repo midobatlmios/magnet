@@ -53,7 +53,7 @@ def overview_counts(con: sqlite3.Connection, now_ms: int, day_start_ms: int) -> 
             "SELECT count(*) FROM files WHERE baseline = 0 AND first_seen_at >= ?", day_start_ms
         ),
         "events_today": one("SELECT count(*) FROM file_events WHERE ts >= ?", day_start_ms),
-        "missing": one("SELECT count(*) FROM files WHERE status = 'missing'"),
+        "missing": one("SELECT count(*) FROM files WHERE status != 'present'"),
         "downloads_with_origin": one(
             "SELECT count(DISTINCT file_id) FROM file_origins WHERE source = 'zone_identifier'"
         ),

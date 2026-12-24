@@ -92,14 +92,15 @@ class Reconciler:
         return Gone(bool(rows), tuple(followed), missing)
 
     def found_again(self, db: Engine) -> list[str]:
-        """Where files that are marked missing are now, if Magnet follows that place.
+        """Where files that are not present are now, if Magnet follows that place. Also
+        those that probably moved to another drive (``moved.py``): the ID is certain.
 
         Reads what it needs first: nothing stays open during the thousands of lookups.
         """
         with Session(db) as session:
             rows = session.execute(
                 select(FileRow.volume_serial, FileRow.file_id_128, FileRow.current_path).where(
-                    FileRow.status == FileStatus.MISSING, FileRow.file_id_128.is_not(None)
+                    FileRow.status != FileStatus.PRESENT, FileRow.file_id_128.is_not(None)
                 )
             ).all()
             projects = project_paths(session)

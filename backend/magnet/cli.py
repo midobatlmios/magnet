@@ -22,7 +22,7 @@ from typing import TextIO
 from magnet.core.clock import SystemClock, ms_to_datetime
 from magnet.core.config import Settings, load_settings
 from magnet.core.errors import MagnetError
-from magnet.database import migrate
+from magnet.database import backups, migrate
 from magnet.database.lock import LockHeldError, WriteLock
 from magnet.evaluation import snapshot_cli
 from magnet.launch import EXIT_ALREADY_RUNNING
@@ -60,6 +60,9 @@ def build_parser() -> argparse.ArgumentParser:
     db_commands = db.add_subparsers(dest="db_command", metavar="ACTION")
     db_commands.add_parser("upgrade", help="create the database if needed and migrate it")
     db_commands.add_parser("current", help="show the schema revision")
+    db_commands.add_parser("backups", help="list the daily copies of the database")
+    restore = db_commands.add_parser("restore", help="go back to a copy (exit Magnet first)")
+    restore.add_argument("day", nargs="?", help="for example 2026-12-23 (default: the newest)")
 
     pause = commands.add_parser("pause", help="pause recording (until resumed, or --for)")
     pause.add_argument(
@@ -268,6 +271,8 @@ def _db_upgrade(settings: Settings, out: TextIO) -> int:
     # Writes the database, so it needs the write lock (architecture D6).
     with WriteLock(settings.data_dir):
         before = migrate.current_revision(settings.db_path)
+        folder = backups.backup_dir(settings.data_dir)
+        backups.before_upgrade(settings.db_path, folder, SystemClock().now_ms())
         after = migrate.upgrade(settings.db_path)
     if before == after:
         print(f"Database already at revision {after}: {settings.db_path}", file=out)
@@ -287,6 +292,31 @@ def _db_current(settings: Settings, out: TextIO) -> int:
     return EXIT_OK
 
 
+def _db_backups(settings: Settings, out: TextIO) -> int:
+    folder = backups.backup_dir(settings.data_dir)
+    found = backups.backups(folder)
+    if not found:
+        print(f"No backup yet in {folder} (Magnet makes one each day it runs)", file=out)
+        return EXIT_OK
+    print(f"Backups in {folder}, newest first:", file=out)
+    for backup in reversed(found):
+        print(f"  {backup.day}  {backup.size / 1e6:,.1f} MB", file=out)
+    print("To go back to one: exit Magnet, then: magnet db restore DAY", file=out)
+    return EXIT_OK
+
+
+def _db_restore(settings: Settings, out: TextIO, day: str | None) -> int:
+    folder = backups.backup_dir(settings.data_dir)
+    with WriteLock(settings.data_dir):
+        backup = backups.find(folder, day)
+        aside = backups.restore(settings.db_path, folder, backup, SystemClock().now_ms())
+    print(f"The database of {backup.day} is back. What Magnet recorded later is gone,", file=out)
+    print("but it finds new files again when it starts. Start Magnet now.", file=out)
+    if aside is not None:
+        print(f"The database until now is kept for {backups.KEEP} days: {aside}", file=out)
+    return EXIT_OK
+
+
 def main(
     argv: Sequence[str] | None = None,
     out: TextIO | None = None,
@@ -301,14 +331,16 @@ def main(
         parser.print_help(out)
         return EXIT_OK
     if args.command == "db" and args.db_command is None:
-        print("usage: magnet db {upgrade,current}", file=err)
+        print("usage: magnet db {upgrade,current,backups,restore}", file=err)
         return 2
 
     try:
         settings = load_settings(config_file=args.config)
         if args.command == "db":
-            handler = {"upgrade": _db_upgrade, "current": _db_current}[args.db_command]
-            return handler(settings, out)
+            if args.db_command == "restore":
+                return _db_restore(settings, out, args.day)
+            handlers = {"upgrade": _db_upgrade, "current": _db_current, "backups": _db_backups}
+            return handlers[args.db_command](settings, out)
         if args.command == "pause":
             return _pause(settings, out, args.duration)
         if args.command == "project":

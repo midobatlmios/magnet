@@ -22,8 +22,17 @@
 {% endmacro %}
 
 {% macro gone(file) -%}
-  {% if file.status.value != "present" %} <span class="warn small">not there any more</span>{% endif %}
+  {% if file.status.value == "moved_probable" %} <span class="warn small">probably moved</span>
+  {%- elif file.status.value != "present" %} <span class="warn small">not there any more</span>{% endif %}
 {%- endmacro %}
+
+{# The other record of a file that probably came from another drive (M6.3). #}
+{% macro before(file) %}
+{% set old = file.moved_from|default(none) %}
+{% if old %}
+<div class="muted small">Probably moved from <a class="path" href="/files/{{ old.public_id }}">{{ old.path }}</a>{% if old.project %} ({{ old.project }}){% endif %}</div>
+{% endif %}
+{% endmacro %}
 
 {% macro opening(file, csrf, open="Open") %}
 <form class="inline" method="post" action="/files/{{ file.public_id }}/open">
@@ -46,6 +55,7 @@
     <div>
       <div><a class="name" href="/files/{{ item.file.public_id }}">{{ item.file.name }}</a>{{ gone(item.file) }}</div>
       <div class="muted small">{{ meta(item.file) }}</div>
+      {{ before(item.file) }}
       <details class="why"><summary>{{ item.explanation[0] if item.explanation else "Magnet's reasons are not kept any more." }}</summary>
         <ul>{% for line in item.explanation[1:] %}<li>{{ line }}</li>{% endfor %}<li class="path">{{ item.file.path }}</li></ul>
       </details>
@@ -80,7 +90,7 @@
       </div>
       <details class="why" data-files{% if not select %} open{% endif %}><summary>Show the {{ "file" if n == 1 else n ~ " files" }}</summary>
         {% if n > 1 %}<p class="muted small">Untick a file to leave it out of this answer.</p>{% endif %}
-        <ul class="members">{% for i in group["items"] %}<li><input type="checkbox" form="{{ id }}" name="file" value="{{ i.file.public_id }}" checked aria-label="{{ i.file.name }}"> <div><a class="path" href="/files/{{ i.file.public_id }}">{{ i.file.name }}</a>{{ gone(i.file) }}<div class="muted small">{{ meta(i.file) }}</div>{% if i.explanation %}<div class="muted small">{{ i.explanation[0] }}</div>{% endif %}{{ see(i.file) }}</div></li>{% endfor %}</ul>
+        <ul class="members">{% for i in group["items"] %}<li><input type="checkbox" form="{{ id }}" name="file" value="{{ i.file.public_id }}" checked aria-label="{{ i.file.name }}"> <div><a class="path" href="/files/{{ i.file.public_id }}">{{ i.file.name }}</a>{{ gone(i.file) }}<div class="muted small">{{ meta(i.file) }}</div>{{ before(i.file) }}{% if i.explanation %}<div class="muted small">{{ i.explanation[0] }}</div>{% endif %}{{ see(i.file) }}</div></li>{% endfor %}</ul>
       </details>
     </div>
   </li>

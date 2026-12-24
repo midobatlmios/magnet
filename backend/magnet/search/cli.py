@@ -176,6 +176,8 @@ def _facts(file: FoundFile) -> list[tuple[str, str]]:
         ("created", f"{when}  (before Magnet)") if file.baseline else ("arrived", when),
         (place, clean(file.path, None) + gone),
     ]
+    if file.moved_to is not None:
+        facts.append(("now", clean(file.moved_to.path, None) + "  (the same content)"))
     if file.project:
         decided = file.outcome is AttributionOutcome.AUTO and not file.reviewed
         score = f"  ({file.score:.2f})" if decided and file.score is not None else ""

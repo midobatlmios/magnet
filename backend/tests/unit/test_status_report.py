@@ -186,7 +186,12 @@ def test_db_facts(with_db: Settings) -> None:
     with Session(eng) as s, s.begin():
         engine_state.record_heartbeat(s, NOW - 30_000)
         for i, (status, baseline) in enumerate(
-            [(FileStatus.PRESENT, True), (FileStatus.MISSING, False), (FileStatus.PRESENT, False)]
+            [
+                (FileStatus.PRESENT, True),
+                (FileStatus.MISSING, False),
+                (FileStatus.PRESENT, False),
+                (FileStatus.MOVED_PROBABLE, False),
+            ]
         ):
             f = FileRow(
                 original_name=f"{i}.txt", current_path=f"C:\\{i}.txt", path_key=f"c:\\{i}.txt",
@@ -209,12 +214,13 @@ def test_db_facts(with_db: Settings) -> None:
     db = r.db
     assert db is not None and db.error is None
     assert db.revision == migrate.head_revision()
-    assert (db.files, db.files_missing, db.files_baseline) == (3, 1, 1)
+    assert (db.files, db.files_missing, db.files_moved, db.files_baseline) == (4, 1, 1, 1)
     assert db.context_rows_24h == 1 and db.last_context_ms == NOW - 1_000
-    assert db.titles_redacted == 1 and db.origins == {"zone_identifier": 3}
+    assert db.titles_redacted == 1 and db.origins == {"zone_identifier": 4}
     assert db.last_heartbeat_ms == NOW - 30_000 and r.ok
     text = format_report(r)
-    assert "files 3 (1 missing, 1 baseline)" in text and "origins zone_identifier 3" in text
+    assert "files 4 (1 missing, 1 probably moved, 1 baseline)" in text
+    assert "origins zone_identifier 4" in text
     assert "t" not in {c.detail for c in r.checks}  # no titles in the report
 
 

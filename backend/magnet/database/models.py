@@ -199,9 +199,24 @@ class FileRow(Base):
     # current_path case-folded by Python (SQLite's lower() only folds ASCII, so
     # "ÉCOLE" would never match "école"). Kept in sync by the files repository.
     path_key: Mapped[str] = mapped_column(Text, server_default="", default="")
+    # Only with ``moved_probable`` (M6.3): the file on another drive with this content.
+    moved_to_id: Mapped[int | None] = mapped_column(ForeignKey("files.id"))
 
     __table_args__ = (
         UniqueConstraint("volume_serial", "file_id_128"),
+        # One file takes the place of one other.
+        Index(
+            "uq_files_moved_to_id",
+            "moved_to_id",
+            unique=True,
+            sqlite_where=text("moved_to_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_files_status_sha256",
+            "status",
+            "sha256",
+            sqlite_where=text("sha256 IS NOT NULL"),
+        ),
         Index("ix_files_current_path", "current_path"),
         Index("ix_files_first_seen_at", "first_seen_at"),
         Index("ix_files_path_key", "path_key"),

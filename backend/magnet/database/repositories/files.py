@@ -10,6 +10,8 @@ Every function here runs inside a write-queue command (one transaction). Rules:
 - Records are never deleted (spec §5.4): a deleted file becomes ``missing``.
 - ``file_events`` is append-only; ``file_origins`` keeps one row per source and
   is refreshed when a source is read again.
+- A file that probably moved to another drive (``moved_probable``, ``engine/moved.py``)
+  keeps its record for itself: a new file at its old path gets one of its own.
 - ``sha256`` belongs to the recorded size, modified time and identity: a change of one of
   them clears it, and ``engine/hashes.py`` computes it anew. A missing file keeps its own.
 
@@ -87,7 +89,9 @@ def _by_identity(session: Session, serial: int | None, file_id: bytes | None) ->
 
 def _by_path(session: Session, path: str) -> FileRow | None:
     """Best record at this path: present ones first, then the most recently seen."""
-    query = select(FileRow).where(FileRow.path_key == path_key(path))
+    query = select(FileRow).where(
+        FileRow.path_key == path_key(path), FileRow.status != FileStatus.MOVED_PROBABLE
+    )
     return session.scalars(
         query.order_by(FileRow.status != FileStatus.PRESENT, FileRow.last_seen_at.desc())
     ).first()
@@ -125,7 +129,7 @@ _FIND_BY_IDENTITY = (
 )
 _FIND_BY_PATH = (
     "SELECT id, current_path, path_key, status, size, fs_modified_at FROM files "
-    "WHERE path_key = ? "
+    "WHERE path_key = ? AND status != 'moved_probable' "
     "ORDER BY status != 'present', last_seen_at DESC LIMIT 1"
 )
 _INSERT_FILE = (
@@ -140,7 +144,8 @@ _INSERT_FILE = (
 _UPDATE_FILE = (
     "UPDATE files SET current_path = ?, path_key = ?, last_seen_at = max(last_seen_at, ?), "
     "volume_serial = coalesce(?, volume_serial), file_id_128 = coalesce(?, file_id_128), "
-    "status = 'present', size = ?, file_type = ?, fs_created_at = ?, fs_modified_at = ?, "
+    "status = 'present', moved_to_id = NULL, size = ?, file_type = ?, fs_created_at = ?, "
+    "fs_modified_at = ?, "
     "exif_capture_at = coalesce(?, exif_capture_at), "
     # The right side of SET sees the row as it was before this update.
     "sha256 = CASE WHEN size IS ? AND fs_modified_at IS ? AND coalesce(?, file_id_128) "
@@ -293,6 +298,7 @@ def record_moved(session: Session, old_path: str, facts: FileFacts, source: File
         return record_present(session, facts, FileEventType.CREATED, source)
     _set_path(row, facts.path)
     row.status = FileStatus.PRESENT
+    row.moved_to_id = None
     row.last_seen_at = max(row.last_seen_at, facts.ts)
     session.flush()
     _event(session, row.id, FileEventType.MOVED, facts.ts, source, old_path, facts.path)
@@ -320,6 +326,24 @@ def mark_missing(session: Session, row: FileRow, ts: int, source: FileEventSourc
     row.last_seen_at = max(row.last_seen_at, ts)
     session.flush()
     _event(session, row.id, FileEventType.DELETED, ts, source, old_path=row.current_path)
+
+
+def mark_moved(session: Session, pairs: Iterable[tuple[int, int]]) -> int:
+    """These missing files (first) are probably those on another drive (second), except
+    where one of them was recorded differently in the meantime."""
+    session.flush()
+    conn = session.connection()
+    marked = 0
+    for old, new in pairs:
+        marked += conn.exec_driver_sql(
+            "UPDATE files SET status = 'moved_probable', moved_to_id = ? "
+            "WHERE id = ? AND status = 'missing' AND EXISTS (SELECT 1 FROM files AS n "
+            "WHERE n.id = ? AND n.status = 'present' AND n.sha256 = files.sha256) "
+            "AND NOT EXISTS (SELECT 1 FROM files AS o WHERE o.moved_to_id = ?)",
+            (new, old, new, new),
+        ).rowcount
+    session.expire_all()
+    return marked
 
 
 def record_deleted(session: Session, path: str, ts: int, source: FileEventSource) -> int | None:

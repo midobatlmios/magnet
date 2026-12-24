@@ -80,7 +80,8 @@ def snapshot(
     if p.pipeline is not None:
         components["pipeline"] = {"alive": True, **_stats(p.pipeline.stats)}
     if p.hashes is not None:
-        components["hashes"] = {"alive": True, **_stats(p.hashes.stats)}
+        matched = p.moved.matched if p.moved is not None else 0
+        components["hashes"] = {"alive": True, **_stats(p.hashes.stats), "matched": matched}
     if p.retention is not None:
         r = p.retention.last_result
         components["retention"] = {
@@ -90,6 +91,21 @@ def snapshot(
             "screenshot_titles": r.screenshot_titles if r else None,
             "decision_titles": r.decision_titles if r else None,
             "search_titles": r.search_titles if r else None,
+        }
+    if p.safety is not None:
+        k = p.safety.stats
+        components["database_file"] = {
+            "alive": k.problem is None,
+            "last_error": k.problem,
+            "checked_ms": k.checked_ms,
+        }
+        components["backups"] = {
+            "alive": True,
+            "kept": k.kept,
+            "newest": k.newest,
+            "bytes": k.bytes,
+            "errors": k.errors,
+            "last_error": k.last_error,
         }
     for name, state in list(p.companions.items()):
         try:

@@ -220,10 +220,10 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 
 - [x] **M6.1 Path reconciliation** — same-volume move/rename via file ID. → `engine/reconcile.py`, `files/identity.py` `path_of`, D56.
 - [x] **M6.2 Missing-file handling + hash fallback** — SHA-256, partial hash > 512 MB, skip OneDrive placeholders. → `files/hashing.py`, `engine/hashes.py`, `core/background.py`, `Rescanner.find_lost`, D57.
-- [ ] **M6.3 Cross-volume "probable" matching**
+- [x] **M6.3 Cross-volume "probable" matching** → `engine/moved.py`, `files.moved_to_id` (migration 0014), D58.
 - [ ] **M6.4 Optional USN journal** — only with elevation.
-- [ ] **M6.5 Integrity checks + daily backups (keep 7)**
-- [ ] **M6.6 Start at login + crash watchdog** (3 restarts/hour). Track the real engine PID (from `magnet.lock`), not the venv launcher's (found in M1.2). "Exit" in the tray is a clean stop, not a crash: do not start Magnet again after it (M5.8).
+- [x] **M6.5 Integrity checks + daily backups (keep 7)** → `database/backups.py`, `engine/safety.py`, `magnet db backups`, `magnet db restore`, D59.
+- [ ] **M6.6 Start at login + crash watchdog** (3 restarts/hour). Track the real engine PID (from `magnet.lock`), not the venv launcher's (found in M1.2). "Exit" in the tray is a clean stop, not a crash: do not start Magnet again after it (M5.8). If the database cannot be opened at all, Magnet does not start and there is no tray icon to say so: the user must be told, with the way back (`magnet db restore`, M6.5).
 - [ ] **M6.7 Kill-during-write test**
 - [ ] **M6.8 Release build, per-user install** — ⚠ Smart App Control (D13)
   First prototype: plain `.py` files launched by the signed `pythonw.exe` (no PyInstaller `.exe`). Check it starts at login on this PC with Smart App Control on. Only if that fails: PyInstaller + code signing, or the user's choice on Smart App Control.

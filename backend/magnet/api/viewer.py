@@ -214,7 +214,7 @@ class Pages:
             f"<td><a href='/file?id={quote(i.public_id)}'>{e(i.name)}</a>"
             f"{' <span class=chip>arrived while off</span>' if i.arrived_while_off else ''}"
             f"{' <span class=chip>existed before</span>' if i.baseline else ''}"
-            f"{' <span class=chip>missing</span>' if i.status == 'missing' else ''}"
+            f"{' <span class=chip>missing</span>' if i.status != 'present' else ''}"
             f"<div class='small muted wrap'>{e(i.folder)}</div></td>"
             f"<td class='hide-s small'>{e(i.file_type or '')}</td>"
             f"<td class='r small hide-s'>{size(i.size)}</td>"
@@ -235,7 +235,7 @@ class Pages:
         body = f"<h1 class='wrap'>{e(f['original_name'])}</h1>"
         body += cards(
             [
-                ("now at", "missing" if f["status"] == "missing" else "present"),
+                ("now at", "present" if f["status"] == "present" else "missing"),
                 ("arrived", t_local(f["first_seen_at"], "%d %b %H:%M:%S")),
                 ("last seen", t_local(f["last_seen_at"], "%d %b %H:%M:%S")),
                 ("size", size(f["size"])),

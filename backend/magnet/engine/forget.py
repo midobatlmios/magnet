@@ -89,8 +89,22 @@ def _run(statement: Update | Delete) -> Step:
 
 
 def _delete_some(table: type[Base]) -> Step:
+    if table is FileRow:
+        return _delete_files
+    return _delete(table)
+
+
+def _delete(table: type[Base]) -> Step:
     some = select(_ROWID).select_from(table).limit(BATCH).scalar_subquery()
     return _run(delete(table).where(_ROWID.in_(some)))
+
+
+def _delete_files(session: Session) -> int:
+    """A record can point to another one (M6.3). The link goes in the same step, because
+    recording goes on in between."""
+    linked = update(FileRow).where(FileRow.moved_to_id.is_not(None))
+    _run(linked.values(moved_to_id=None))(session)
+    return _delete(FileRow)(session)
 
 
 def _repeat(call: Callable[[Step], int], step: Step) -> int:

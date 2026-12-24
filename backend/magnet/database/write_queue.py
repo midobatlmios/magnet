@@ -11,6 +11,10 @@ is rolled back alone and its future gets the exception; the others still commit.
 A command's future resolves only after its transaction has committed, so a
 caller that waits on it can rely on the data being durable.
 
+Maintenance that locks the whole database (``alone``) runs on the same thread, between two
+transactions. From another thread it can lock out a command that has read and wants to
+write; SQLite then gives up on the command at once, and its write is lost (found in M6.5).
+
 Shutdown is clean: ``stop()`` processes everything submitted before it, then
 the thread exits. Nothing queued before ``stop()`` is lost.
 """
@@ -20,10 +24,11 @@ from __future__ import annotations
 import contextvars
 import queue
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import Future
 from dataclasses import dataclass, field
-from typing import Any, Final
+from itertools import groupby
+from typing import Any, Final, cast
 
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
@@ -48,6 +53,7 @@ class WriteQueueFullError(DatabaseError):
 class _Item:
     command: WriteCommand[Any]
     future: Future[Any]
+    alone: bool = False  # outside of any transaction; ``command`` ignores its session
     context: contextvars.Context = field(default_factory=contextvars.copy_context)
 
 
@@ -136,8 +142,15 @@ class WriteQueue:
         Thread-safe. The caller's context variables (e.g. the logging correlation
         ID) are carried to the writer thread.
         """
-        future: Future[T] = Future()
-        item = _Item(command=command, future=future)
+        return self._put(_Item(command=command, future=Future()))
+
+    def alone[T](self, work: Callable[[], T], timeout_s: float | None = 30.0) -> T:
+        """Run ``work`` on the writer thread while no transaction is open, and wait for it.
+        Commands submitted meanwhile wait in the queue."""
+        item = _Item(command=lambda _session: work(), future=Future(), alone=True)
+        return cast(T, self._put(item).result(timeout_s))
+
+    def _put(self, item: _Item) -> Future[Any]:
         with self._lock:
             if not self._accepting or not self._thread.is_alive():
                 raise WriterStoppedError("write queue is not running")
@@ -147,7 +160,7 @@ class WriteQueue:
                 raise WriteQueueFullError(
                     f"write queue full ({self._queue.maxsize} pending) for {self._submit_timeout}s"
                 ) from exc
-        return future
+        return item.future
 
     def call[T](self, command: WriteCommand[T], timeout_s: float | None = 30.0) -> T:
         """Submit and wait for the result (re-raises the command's exception)."""
@@ -172,7 +185,11 @@ class WriteQueue:
                         stopping = True
                         break
                     batch.append(nxt)  # type: ignore[arg-type]
-                self._run_batch(batch)
+                for alone, items in groupby(batch, key=lambda item: item.alone):
+                    if alone:
+                        self._run_alone(items)
+                    else:
+                        self._run_batch(list(items))
         except BaseException as exc:  # pragma: no cover - defensive: thread must not die silently
             self.stats.last_error = repr(exc)
             log.critical("writer thread crashed", exc_info=True)
@@ -180,6 +197,17 @@ class WriteQueue:
                 self._accepting = False
             self._fail_remaining(WriterStoppedError(f"writer crashed: {exc!r}"))
             raise
+
+    def _run_alone(self, items: Iterable[_Item]) -> None:
+        for item in items:
+            if not item.future.set_running_or_notify_cancel():
+                continue
+            try:
+                result = item.context.run(item.command, None)  # type: ignore[arg-type]
+            except Exception as exc:
+                item.future.set_exception(exc)
+            else:
+                item.future.set_result(result)
 
     def _run_batch(self, batch: list[_Item]) -> None:
         outcomes: list[tuple[_Item, bool, Any]] = []
