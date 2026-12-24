@@ -8,6 +8,18 @@ Never claim a feature works without a test that shows it.
 
 ---
 
+### 2026-12-24 — Learning no longer takes "whatsapp" for a sign of a project
+- **The 45 doubtful answers are confirmed** by the user: again "no project" for all, also when asked about the product pictures of 10 December. The old answers count; the tuning of M3.14, which rests on them, stands.
+- **Found with them:** what Magnet had learned from the inbox would have decided 22 of the 172 answers, 21 of them wrong. 20 of these came from one word: several WhatsApp pictures were given to one project, so "whatsapp" became a sign of it (0.68, enough to decide alone). The running Magnet would have assigned the next WhatsApp picture this way; none had arrived since the answers.
+- **Fixed** (`learning-3`): words that an app writes into every name teach nothing. What was learned is computed from the answers each time, so nothing has to be cleaned up.
+- **After it:** 1 of 172 decided, and wrong (the known case of 13 December). On this data learning now neither harms nor helps.
+- Files changed: backend/magnet/attribution/learning.py, backend/tests/unit/test_learning.py, backend/evaluation/labels/labels.json (answers confirmed), docs/*
+- Tests: **1,682 passed** (1 new), ruff, mypy and import contracts clean, coverage 95 %. Invented files unchanged: 92.3 %.
+- Gate status: **GATE M3 open.** Magnet is careful rather than wrong: outside project folders it asks about almost everything, and its first guess is right for 15 of the 20 answers with a project. The 85 % cannot be shown while it decides so little.
+- Known limits: the word list is made by hand; an app that is not in it can cause the same mistake. Learned words can be seen and deleted on the Settings page.
+- Installed 2026-12-24 17:40: clean stop, running again after 9 s, 16,865 files before and after, database check ok, nothing blocked by Smart App Control.
+- Next: GATE M6 (sign out and in).
+
 ### 2026-12-24 — `label.py --doubtful`: only the answers Magnet doubts
 - Built: `scripts/label.py --doubtful` asks again only about "no project" answers where Magnet saw enough for a project when the file arrived, or would decide for one with what it has learned since. On the real data these are the 45 found by the measurement. Files answered together stay together.
 - Magnet's guess is not shown, so that it does not lead the answer. An answer given again is marked in `labels.json` as confirmed and is not asked a third time, so one can stop and go on later.

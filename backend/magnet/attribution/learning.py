@@ -35,10 +35,24 @@ from dataclasses import dataclass
 from magnet.attribution.families import learned_strength
 from magnet.attribution.types import LearnedAssociation, LearnedKind
 
-VERSION = "learning-2"
+VERSION = "learning-3"
 
-# Written by the program that made the file, whatever the file is about.
-_SAID_BY_PROGRAMS = frozenset({"screenshot", "capture", "ecran", "écran", "image", "img", "photo"})
+# Written by the program that made or sent the file, whatever the file is about. Found on
+# real answers: five WhatsApp pictures given to one project made "whatsapp" a sign of that
+# project, strong enough to assign every later one by itself.
+_SAID_BY_PROGRAMS = frozenset(
+    {
+        *("screenshot", "capture", "ecran", "écran"),
+        *("image", "img", "photo", "vid", "dsc", "pxl", "mvimg"),
+        # "WhatsApp Unknown 2026-12-21", "signal-2026-12-21", "received_1234"
+        *("whatsapp", "ptt", "sticker", "unknown", "telegram", "signal", "messenger"),
+        *("snapchat", "received", "chatgpt", "gemini", "dall"),
+        *("untitled", "unnamed", "sans", "titre"),
+        # the date in words, as ChatGPT writes it: "ChatGPT Image 21 déc. 2026"
+        *("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"),
+        *("janv", "févr", "mars", "avr", "mai", "juin", "juil", "août", "sept", "déc"),
+    }
+)
 
 __all__ = ["VERSION", "Learned", "ReviewFact", "learn", "learned_strength", "token_features"]
 

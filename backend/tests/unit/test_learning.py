@@ -19,7 +19,8 @@ from magnet.attribution import (
     Project,
 )
 from magnet.attribution.decision import MagnetEngine
-from magnet.attribution.learning import ReviewFact, learn
+from magnet.attribution.families import name_tokens
+from magnet.attribution.learning import ReviewFact, learn, token_features
 from magnet.core.observations import OriginSource
 from magnet.database.models import (
     FileOriginRow,
@@ -237,10 +238,30 @@ def test_load_facts_on_an_old_database(engine: Engine) -> None:
 
 
 def test_files_answered_together_are_one_answer() -> None:
-    together = [fact(n, 5, 7, tokens={"whatsapp"}) for n in range(40)]
-    assert found(together) == {(LearnedKind.TOKEN, "whatsapp", 7, 1, 0)}
+    together = [fact(n, 5, 7, tokens={"brochure"}) for n in range(40)]
+    assert found(together) == {(LearnedKind.TOKEN, "brochure", 7, 1, 0)}
     # One later answer against it takes the hint away again.
-    assert found([*together, fact(99, 6, None, tokens={"whatsapp"})]) == set()
+    assert found([*together, fact(99, 6, None, tokens={"brochure"})]) == set()
+
+
+def test_names_that_an_app_gives_teach_nothing() -> None:
+    """One wrong lesson assigned every later WhatsApp picture to one project (GATE M3)."""
+    names = (
+        "WhatsApp Image 2026-12-21 at 11.19.03.jpeg",
+        "WhatsApp Unknown 2026-12-21 at 13.20.14.zip",
+        "ChatGPT Image 21 déc. 2026, 10_11_12.png",
+        "ChatGPT Image Dec 21, 2026, 10_11_12 AM.png",
+        "signal-2026-12-21-101112.jpeg",
+        "Capture d'écran 2026-12-21 101112.png",
+        "VID_20261221_101112.mp4",
+        "received_1234567890.jpeg",
+    )
+    for name in names:
+        assert token_features(name_tokens(name)) == frozenset(), name
+    assert token_features(name_tokens("WhatsApp Image résistance maroc.jpeg")) == {
+        "résistance",
+        "maroc",
+    }
 
 
 def test_words_written_by_programs_teach_nothing() -> None:
