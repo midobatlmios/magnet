@@ -12,6 +12,7 @@ import sys
 from pathlib import Path, PureWindowsPath
 
 from magnet.core.errors import MagnetError
+from magnet.desktop import autostart
 
 # What Windows would run, or what changes Windows when opened.
 _PROGRAMS = (
@@ -50,6 +51,12 @@ class WindowsShell:
             if folder.is_dir():
                 return _start(str(folder))
         raise MagnetError("its folder is not there any more")
+
+    def autostart(self) -> str:
+        return autostart.state()
+
+    def set_autostart(self, on: bool) -> str:
+        return autostart.turn_on() if on else autostart.turn_off()
 
 
 def _start(path: str) -> None:

@@ -22,6 +22,14 @@
   <input class="grow" name="add" aria-label="Another folder to watch" placeholder="Another folder, for example D:\Work" required> <button>Watch folder</button>
 </form>
 
+{% set starts = autostart|default("") %}
+{% if starts %}<h2 id="start">Start with Windows</h2>
+<form class="row" method="post" action="/settings/start">{{ token }}
+  {% if starts == "on" %}<span>Magnet starts when you sign in.</span> <button name="autostart" value="off">Turn off</button>
+  {% elif starts == "blocked" %}<span class="warn">Magnet does not start when you sign in: this is turned off in Windows. You can turn it on there, in Settings, Apps, Startup.</span>
+  {% else %}<span class="warn">Magnet does not start when you sign in, so nothing is recorded until you start it.</span> <button name="autostart" value="on">Turn on</button>{% endif %}
+</form>{% endif %}
+
 <h2 id="roots">Where projects are looked for</h2>
 <p class="muted">For <code>magnet project discover</code>, which proposes the projects it finds there.</p>
 {% if roots or ignored %}

@@ -3,10 +3,21 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0, M1, M2, M4 and M5 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1–M6.3 and M6.5 done
-**Next up:** M6.6 (start at login and crash watchdog). M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
+**Current position:** M0, M1, M2, M4 and M5 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1–M6.3, M6.5 and M6.6 done
+**Next up:** M6.7 (kill-during-write test). Check a clean stop after the next real shutdown (M6.6). M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
 
 ---
+
+### 2026-12-24 — M6.6 Start at login and crash watchdog
+- **Clean stop at a shutdown:** the engine no longer depends on the small starter program of the venv, which Windows ends first. So Windows can ask Magnet, and it stops cleanly.
+- **After a crash** Magnet starts again after 10 s, at most 3 times in any hour. "Exit" and sign-out are never a crash. A start that failed is tried again as before (D19).
+- **If Magnet does not come up,** a Windows message says so, with the reason; with a damaged database also how to go back to a backup. `magnet status` shows crashes of the last day and the last failed start.
+- **Start at login** can be turned on and off on the settings page, or with `magnet autostart on` / `off`. The shortcut made by hand in M1 is recognised and still works. Rules in D60.
+- Files changed: backend/magnet/{launch,cli}.py, backend/magnet/desktop/{autostart,shell}.py, backend/magnet/engine/{status_report,gate,session_log}.py, backend/magnet/api/{services.py,routes/settings.py,templates/settings.html}, tests, docs/*
+- Tests: **1,637 passed** (23 new), ruff, mypy and import contracts clean, coverage 95 %. One of them runs the whole background Magnet with real processes, on data of its own: the engine is ended like a crash and comes back; then the starter is ended without asking, and the engine still stops cleanly when it gets Windows' shutdown messages. The full run had 1 failure, in an older test that read a folder setting now replaced for all tests; corrected, and that file passes.
+- Gate status: unchanged.
+- Known limits: **a real shutdown of Windows is not tested yet**, only the same steps by hand; to check after the next one. An engine that hangs but does not end is not started again (`magnet status` and the tray show it). Ending Magnet in the Task Manager counts as a crash: it comes back; "Exit" is the way to stop it. Memory of the launcher: about 13 MB. Not running on the real data yet: Magnet needs a restart.
+- Next: M6.7 — kill-during-write test (M6.4 is optional and still open).
 
 ### 2026-12-23 — M6.5 Integrity checks and daily backups
 - **Checks:** a quick one at each start, a full one every week. On the real database they take 0.2 s and 0.4 s (34 MB, read only).
@@ -17,7 +28,8 @@ Never claim a feature works without a test that shows it.
 - Files changed: backend/magnet/database/{backups,write_queue,engine}.py, backend/magnet/database/repositories/engine_state.py, backend/magnet/engine/{safety,engine,health,status_report}.py, backend/magnet/privacy/retention.py, backend/magnet/cli.py, backend/magnet/api/routes/settings.py, templates, tests, docs/*
 - Tests: **1,614 passed** (32 new), ruff, mypy and import contracts clean, coverage 95 %. With real damage (an overwritten page, an index that does not match), a crash with changes only in the log file, a file in use, and the whole engine. The first full run had 2 failures: one led to the mistake above; the other was a wait of 20 s that ran out while the PC was busy, and passed in the next two runs.
 - Gate status: unchanged.
-- Known limits: **the copies are on the same disk**, so they do not help if the disk breaks or the PC is lost. About 250 MB for 7 copies here. If the database cannot be opened at all, Magnet does not start and only `magnet status` and `startup.log` say why (noted at M6.6). A later change of the tables that hold titles must also work on copies with the old layout. Not running on the real data yet: Magnet needs a restart.
+- Known limits: **the copies are on the same disk**, so they do not help if the disk breaks or the PC is lost. About 250 MB for 7 copies here. If the database cannot be opened at all, Magnet does not start and only `magnet status` and `startup.log` say why (noted at M6.6). A later change of the tables that hold titles must also work on copies with the old layout. Running on the real data since 2026-12-24 08:26 (start at login): check sound, first backup made after 1 s (37 MB), nothing failed.
+- **Found, not fixed (M6.6):** the shutdown of 2026-12-23 23:07 (Start menu, the first normal one since M5.8) was not a clean stop: the log ends at 23:03 without "engine stopped". My own restarts are clean, because there only Magnet's window gets the message. Tested with a harmless process: when the venv starter ends, the program behind it dies within 0.01 s. That this happened at the shutdown is likely, not proven. Nothing is damaged (quick check ok, no broken links), but the last seconds before a shutdown can be missing.
 - Next: M6.6 — start at login and crash watchdog (M6.4 is optional and still open).
 
 ### 2026-12-23 — M6.3 Files that probably moved to another drive

@@ -40,13 +40,18 @@ class Controls(Protocol):
 
 
 class Shell(Protocol):
-    """Opens things for the user. Takes paths from the database, never from a request."""
+    """What Windows does for the user. Takes paths from the database, never from a request."""
 
     def open_file(self, path: str) -> None: ...
 
     def show_in_folder(self, path: str) -> None: ...
 
     def open_folder(self, path: str) -> None: ...
+
+    def autostart(self) -> str:
+        """Does Magnet start when the user signs in? "on", "off", or "blocked" in Windows."""
+
+    def set_autostart(self, on: bool) -> str: ...
 
 
 class Services:

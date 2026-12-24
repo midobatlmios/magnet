@@ -22,7 +22,7 @@ from magnet.database.repositories import files as files_repo
 from magnet.database.repositories.exclusions import load_exclusion_set
 from magnet.engine.engine import FOOTPRINT_FILE, FOOTPRINT_S
 from magnet.engine.session_log import PowerEvent, ended_by_windows, read_power_events
-from magnet.launch import STARTUP_LOG
+from magnet.launch import START_FAILED, STARTUP_LOG, read_startup_log
 from magnet.privacy import rules
 from magnet.privacy.redaction import PrivacyFilter
 
@@ -97,8 +97,8 @@ def runs(
 
 def failed_starts(data_dir: Path) -> int:
     """Background starts that failed and were retried (``magnet/launch.py``)."""
-    path = data_dir / "logs" / STARTUP_LOG
-    return len(path.read_text(encoding="utf-8").splitlines()) if path.exists() else 0
+    lines = read_startup_log(data_dir / "logs" / STARTUP_LOG)
+    return sum(line.get("msg") == START_FAILED for line in lines)
 
 
 def missed(settings: Settings, db_url: str) -> dict[str, int]:

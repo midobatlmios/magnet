@@ -36,6 +36,7 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     local = tmp_path / "localappdata"
     local.mkdir()
     monkeypatch.setenv("LOCALAPPDATA", str(local))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))  # the Startup folder is there
     for key in list(os.environ):
         if key.startswith("MAGNET_"):
             monkeypatch.delenv(key)

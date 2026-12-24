@@ -82,6 +82,8 @@ def build_parser() -> argparse.ArgumentParser:
     re_.add_argument("--all", action="store_true", help="also those decided by this engine")
     re_.add_argument("--dry-run", action="store_true", help="only count what would change")
     commands.add_parser("run", help="run the engine in this window until Ctrl+C")
+    start = commands.add_parser("autostart", help="start Magnet when you sign in to Windows")
+    start.add_argument("set_to", nargs="?", choices=("on", "off"), help="default: show it")
     status = commands.add_parser(
         "status", help="engine and collector health (exit code 3 if something is wrong)"
     )
@@ -110,7 +112,7 @@ def _stop_on_break(stop: threading.Event) -> None:
     """Ctrl+Break (another process's CTRL_BREAK_EVENT) stops the engine cleanly.
 
     Without a handler Windows ends the process at once — no clean-stop marker, lock
-    file left behind. Used by scripts/footprint.py and, later, the launcher (D7).
+    file left behind. Used by scripts/footprint.py.
     """
     import signal
 
@@ -267,6 +269,26 @@ def _open(settings: Settings, out: TextIO, open_browser: bool) -> int:
     return EXIT_OK
 
 
+def _autostart(out: TextIO, set_to: str | None) -> int:
+    from magnet.desktop import autostart
+
+    match set_to:
+        case "on":
+            found = autostart.turn_on()
+        case "off":
+            found = autostart.turn_off()
+        case _:
+            found = autostart.state()
+    texts = {
+        autostart.Autostart.ON: "Magnet starts when you sign in.",
+        autostart.Autostart.OFF: "Magnet does not start when you sign in.",
+        autostart.Autostart.BLOCKED: "Magnet does not start when you sign in: this is turned "
+        "off in Windows. You can turn it on there, in Settings, Apps, Startup.",
+    }
+    print(texts[found], file=out)
+    return EXIT_OK
+
+
 def _db_upgrade(settings: Settings, out: TextIO) -> int:
     # Writes the database, so it needs the write lock (architecture D6).
     with WriteLock(settings.data_dir):
@@ -359,6 +381,8 @@ def main(
                 return EXIT_ALREADY_RUNNING
         if args.command == "reattribute":
             return _reattribute(settings, out, everything=args.all, dry_run=args.dry_run)
+        if args.command == "autostart":
+            return _autostart(out, args.set_to)
         if args.command == "open":
             return _open(settings, out, not args.no_browser)
         if args.command == "view":

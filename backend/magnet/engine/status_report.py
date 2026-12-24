@@ -6,6 +6,7 @@ starting at the same instant fail). Sources:
 
 - ``status.json`` — the engine's live counters (``engine/health.py``);
 - ``pause.json`` — recording paused or not;
+- ``logs/startup.log`` — failed starts and crashes, from the launcher (``magnet/launch.py``);
 - ``magnet.db`` opened **read-only** — heartbeat, clean stop, row counts.
 
 Engine state:
@@ -25,12 +26,14 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import asdict, dataclass, field
+from datetime import datetime
 from typing import Any, Literal
 
 from magnet.core.clock import Clock, ms_to_datetime
 from magnet.core.config import Settings
 from magnet.engine import health
 from magnet.engine.engine import HEARTBEAT_S
+from magnet.launch import CRASHED, GO_BACK, START_FAILED, STARTUP_LOG, is_damage, read_startup_log
 from magnet.privacy.pause import PauseControl, PauseStatus
 
 Level = Literal["ok", "warn", "error"]
@@ -39,7 +42,6 @@ EngineState = Literal["never_run", "running", "stopped", "not_responding"]
 DAY_MS = 86_400_000
 STALE_FACTOR = 3  # snapshot / heartbeat older than this many intervals = not responding
 WRITER_BACKLOG_WARN = 1_000
-GO_BACK = "to go back to the last backup, exit Magnet and run: magnet db restore"
 
 LABELS = {
     "writer": "database writer",
@@ -273,6 +275,39 @@ def _component_checks(snap: dict[str, Any]) -> list[Check]:
     return checks
 
 
+def _starts(settings: Settings, now_ms: int, seen_ms: int | None) -> list[Check]:
+    """What the launcher noted: crashes of the last day, and why Magnet did not start since
+    it was last seen (``seen_ms``; None: it runs)."""
+    found: list[tuple[int, dict[str, Any]]] = []
+    for line in read_startup_log(settings.log_dir / STARTUP_LOG):
+        try:
+            ts = int(datetime.fromisoformat(str(line.get("ts"))).timestamp() * 1000)
+        except ValueError:
+            continue
+        found.append((ts, line))
+    crashes = [(ts, e) for ts, e in found if e.get("msg") == CRASHED and now_ms - ts < DAY_MS]
+    checks: list[Check] = []
+    if crashes:
+        ts, last = crashes[-1]
+        times = "once" if len(crashes) == 1 else f"{len(crashes)} times"
+        checks.append(
+            Check(
+                "crashes",
+                "warn",
+                f"Magnet crashed {times} in the last 24 h, the last time {_local(ts)} "
+                f"(code {last.get('code')}) | details: {settings.log_dir / STARTUP_LOG}",
+            )
+        )
+    failed = [(ts, e) for ts, e in found if e.get("msg") == START_FAILED]
+    if seen_ms is not None and failed and failed[-1][0] >= seen_ms:
+        ts, last = failed[-1]
+        error = str(last.get("error"))
+        why = next(iter(error.splitlines()), "")
+        help_ = f" | {GO_BACK}" if is_damage(error) else ""
+        checks.append(Check("last start", "error", f"failed {_local(ts)}: {why}{help_}"))
+    return checks
+
+
 def build_report(settings: Settings, clock: Clock) -> StatusReport:
     now = clock.now_ms()
     snap = health.read_status(settings.data_dir)
@@ -299,9 +334,10 @@ def build_report(settings: Settings, clock: Clock) -> StatusReport:
                 checks.append(
                     Check("database", "error", "heartbeat not written for minutes: writes stalled")
                 )
+    seen = (_int(snap.get("written_at_ms")) if snap else None) or 0
+    checks.extend(_starts(settings, now, None if state == "running" else seen))
     if db is not None and db.error:
-        damaged = any(hint in db.error for hint in ("malformed", "not a database"))
-        help_ = f" | {GO_BACK}" if damaged else ""
+        help_ = f" | {GO_BACK}" if is_damage(db.error) else ""
         checks.append(Check("database", "error", f"cannot read: {db.error}{help_}"))
     if pause.corrupt:
         checks.append(Check("pause", "warn", "pause file unreadable - recording stays paused"))

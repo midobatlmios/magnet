@@ -41,6 +41,7 @@ KINDS = {
 }
 THRESHOLDS = ("auto_min_score", "auto_min_margin", "unsure_min_score")
 LEARNED_SHOWN = 100
+BLOCKED = "it is turned off in Windows: turn it on in Settings, Apps, Startup"
 
 
 def router(web: Web) -> APIRouter:
@@ -70,12 +71,29 @@ def router(web: Web) -> APIRouter:
             learned_total=len(shown), standard=standard, file=settings_file(),
             copies=len(snapshots.snapshots(snapshots.FOLDER)),
             backups=backups.backups(backups.backup_dir(s.data_dir)),
-            roots=look_in, ignored=ignored, rules=excluded,
+            roots=look_in, ignored=ignored, rules=excluded, autostart=services.shell.autostart(),
         )  # fmt: skip
 
     def change(request: Request, section: str, work: Callable[[Form], str]) -> Response:
         form = Form(request)
         return web.attempt(request, f"/settings#{section}", lambda: work(form))
+
+    # -------------------------------------------------------------- start
+
+    @r.post("/settings/start")
+    def start(request: Request) -> Response:
+        def work(form: Form) -> str:
+            wanted = form.text("autostart")
+            if wanted not in ("on", "off"):
+                raise MagnetError("on or off?")
+            found = services.shell.set_autostart(wanted == "on")
+            if found == "blocked":
+                raise MagnetError(BLOCKED)
+            if found == "on":
+                return "Magnet starts when you sign in to Windows."
+            return "Magnet does not start by itself any more. It runs until you exit it."
+
+        return change(request, "start", work)
 
     # -------------------------------------------------------------- folders
 

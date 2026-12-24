@@ -1,10 +1,10 @@
 """Did Windows end the engine, or did it die on its own? (GATE M1)
 
 Windows kills a process without a window at shutdown, and does not tell it. So most runs
-before M5.8 (the tray's window is told), and any run after a power loss, end without a
-clean-stop marker. The System event log tells the two apart: if the PC shut down (or lost
-power) soon after the engine's last sign of life, Windows ended it. Time asleep does not
-count, because a sleeping engine shows no life.
+before M6.6 (since then the tray's window is told in time, D60), and any run after a power
+loss, end without a clean-stop marker. The System event log tells the two apart: if the PC
+shut down (or lost power) soon after the engine's last sign of life, Windows ended it. Time
+asleep does not count, because a sleeping engine shows no life.
 """
 
 from __future__ import annotations

@@ -294,5 +294,7 @@ def test_real_recent_folder_resolves() -> None:
 
     folder = recent_folder(Win32FolderApi())
     assert folder is not None and folder.is_dir()
-    assert folder == Path(os.environ["APPDATA"], "Microsoft", "Windows", "Recent")
+    assert folder == Path(
+        os.environ["USERPROFILE"], "AppData", "Roaming", "Microsoft", "Windows", "Recent"
+    )
     _ = sys  # keep import used on non-Windows collection

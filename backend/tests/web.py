@@ -62,6 +62,16 @@ class FakeShell:
     def open_folder(self, path: str) -> None:
         self.opened.append(("folder", path))
 
+    starts = "on"
+
+    def autostart(self) -> str:
+        return self.starts
+
+    def set_autostart(self, on: bool) -> str:
+        if self.starts != "blocked":
+            self.starts = "on" if on else "off"
+        return self.starts
+
 
 class Browser:
     def __init__(self, db: Engine, settings: Settings, clock: Clock) -> None:
