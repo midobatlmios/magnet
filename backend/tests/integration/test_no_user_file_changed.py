@@ -36,6 +36,7 @@ from tests.guard import guard
 from tests.integration.test_engine import (  # noqa: F401 - fixtures
     db,
     file_row,
+    hash_at_once,
     home,
     make_engine,
     settings,
@@ -112,9 +113,7 @@ def test_no_user_file_is_changed(
 ) -> None:
     monkeypatch.setenv("MAGNET_DATA_DIR", str(settings.data_dir))
     monkeypatch.setattr("magnet.evaluation.snapshots.FOLDER", settings.data_dir / "snapshots")
-    monkeypatch.setattr("magnet.engine.hashes.QUIET_MS", 0)
-    monkeypatch.setattr("magnet.engine.hashes.BUSY", 2.0)
-    monkeypatch.setattr("magnet.engine.engine.HASH_INTERVAL_S", 0.5)
+    hash_at_once(monkeypatch)
     everything = home["desktop"].parent
     work, down = everything / "work", home["downloads"]
     user_files.make(home, work)

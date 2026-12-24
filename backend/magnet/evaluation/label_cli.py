@@ -20,6 +20,8 @@ from magnet.core.errors import MagnetError
 from magnet.core.terminal import clean
 from magnet.database.models import ProjectRow
 from magnet.engine.gate import ro_urls
+from magnet.engine.inputs import attribution_settings
+from magnet.evaluation.doubts import doubtful
 from magnet.evaluation.labels import (
     Hints,
     Item,
@@ -35,6 +37,12 @@ from magnet.projects.merge import merged
 
 GATE_M2 = 50
 KEYS = "n = no project   s = skip for now   u = undo   f = show in folder   q = quit"
+
+
+DOUBTFUL = """
+You said "no project" for these files, but Magnet saw signs of one. It may well be wrong,
+so it does not say which. Answer what is true: n if it is still "no project". A file you
+have answered here is not asked again; you can stop with q and go on later."""
 
 
 def show_in_folder(path: str) -> None:
@@ -168,6 +176,9 @@ def main(labels_dir: Path, description: str, argv: list[str] | None = None) -> i
     )
     ap.add_argument("--stats", action="store_true", help="only show the counts")
     ap.add_argument("--redo", action="store_true", help="ask about answered files too")
+    ap.add_argument(
+        "--doubtful", action="store_true", help="ask again where Magnet doubts a 'no project'"
+    )
     ap.add_argument("--skip-folder", action="append", default=[], metavar="FOLDER")
     args = ap.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
@@ -190,8 +201,20 @@ def main(labels_dir: Path, description: str, argv: list[str] | None = None) -> i
                 if not labeller.projects:
                     print("Register your projects first: python -m magnet project add ...")
                     return 1
-                known = with_answers(session, store.labels)
-                todo = [i for i in items if args.redo or i.public_id not in known]
+                if args.doubtful:
+                    print("Looking for doubtful answers ...")
+                    again = doubtful(
+                        session,
+                        store.labels,
+                        now_ms=SystemClock().now_ms(),
+                        idle_threshold_ms=settings.idle_threshold_s * 1000,
+                        settings=attribution_settings(settings),
+                    )
+                    print(DOUBTFUL if again else "There are none.")
+                    todo = [i for i in items if i.public_id in again]
+                else:
+                    known = with_answers(session, store.labels)
+                    todo = [i for i in items if args.redo or i.public_id not in known]
                 labeller.run(group(todo, watched_folders()))
             labeller.stats(items)
     except MagnetError as exc:

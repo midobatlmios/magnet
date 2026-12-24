@@ -54,6 +54,7 @@ class Label:
     # Files answered together (e.g. one unpacked zip) share this. They are one human
     # judgement, so metrics can avoid counting them as independent.
     group: str | None = None
+    confirmed: bool = False  # the user was asked again and answered again
 
 
 class LabelStore:
@@ -72,7 +73,7 @@ class LabelStore:
     def set(self, files: Sequence[str], project: str | None, now_ms: int) -> None:
         group = files[0] if len(files) > 1 else None
         for f in files:
-            self.labels[f] = Label(project, now_ms, group)
+            self.labels[f] = Label(project, now_ms, group, confirmed=f in self.labels)
         self.save()
 
     def restore(self, previous: dict[str, Label | None]) -> None:
@@ -86,7 +87,11 @@ class LabelStore:
 
     def save(self) -> None:
         self._folder.mkdir(parents=True, exist_ok=True)
-        data = {"version": 1, "labels": {k: asdict(v) for k, v in sorted(self.labels.items())}}
+        labels = {k: asdict(v) for k, v in sorted(self.labels.items())}
+        for label in labels.values():
+            if not label["confirmed"]:
+                del label["confirmed"]
+        data = {"version": 1, "labels": labels}
         tmp = self._path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8", newline="\n")
         tmp.replace(self._path)

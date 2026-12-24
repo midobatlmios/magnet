@@ -253,6 +253,10 @@ def test_thread_runs_requests_and_periodic_full_scans(root: Path) -> None:
         with lock:
             out.append(o)
 
+    def names() -> set[str]:  # a file is reported at each scan until it is recorded
+        with lock:
+            return {Path(o.path).name for o in out}
+
     known = SnapshotKnownFiles()
     r = Rescanner([root], known, emit, SystemClock(), interval_s=0.3).start()
     try:
@@ -260,14 +264,14 @@ def test_thread_runs_requests_and_periodic_full_scans(root: Path) -> None:
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline and not out:
             time.sleep(0.05)  # no request made: the periodic full scan must find it
-        assert [Path(o.path).name for o in out] == ["a.txt"]
+        assert names() == {"a.txt"}
         known.files.update(scan_tree(str(root)))  # now it's "recorded"
         write(root / "b.txt")
         r.request(str(root))  # an explicit request is served promptly
         deadline = time.monotonic() + 5
-        while time.monotonic() < deadline and len(out) < 2:
+        while time.monotonic() < deadline and "b.txt" not in names():
             time.sleep(0.05)
-        assert sorted(Path(o.path).name for o in out) == ["a.txt", "b.txt"]
+        assert names() == {"a.txt", "b.txt"}
     finally:
         r.stop()
     assert not r.is_alive

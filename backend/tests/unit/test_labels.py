@@ -10,12 +10,15 @@ import pytest
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from magnet.attribution import AttributionSettings
+from magnet.attribution.learning import ReviewFact
 from magnet.core.clock import FakeClock
 from magnet.core.errors import MagnetError
 from magnet.core.observations import ContextEvent, OriginSource
 from magnet.core.terminal import clean
 from magnet.database.models import ContextLogRow, FileEventSource, FileEventType
 from magnet.database.repositories import files as files_repo
+from magnet.evaluation.doubts import doubtful
 from magnet.evaluation.label_cli import Labeller
 from magnet.evaluation.labels import LabelStore, eligible, group, hints
 from magnet.projects import registry
@@ -154,3 +157,62 @@ def test_skip_folders_are_remembered_once(tmp_path: Path) -> None:
 
 def test_clean() -> None:
     assert clean("a\x1b[2Jb\nc") == "a [2Jb c" and len(clean("x" * 500)) == 110
+
+
+# ------------------------------------------------------------------ doubtful answers
+
+
+def front(s: Session, ts: int, title: str) -> None:
+    s.add(
+        ContextLogRow(
+            ts=ts, event=ContextEvent.FOREGROUND, window_title=title, process_name="code.exe"
+        )
+    )
+
+
+def doubted(s: Session, store: LabelStore) -> list[str]:
+    found = doubtful(
+        s, store.labels, now_ms=10**9, idle_threshold_ms=300_000, settings=AttributionSettings()
+    )
+    return [i.path.removeprefix(DL + "\\") for i in eligible(s) if i.public_id in found]
+
+
+def test_only_answers_that_magnet_has_a_reason_to_doubt(s: Session, tmp_path: Path) -> None:
+    arrive(s, "nothing to see.pdf", 1)
+    front(s, 100 * MIN, "app.py - alpha - Visual Studio Code")
+    arrive(s, "in alpha.pdf", 100 * MIN + 1)
+    arrive(s, "given to a project.pdf", 100 * MIN + 2)
+    arrive(s, "zip\\1.jpg", 100 * MIN + 3)
+    arrive(s, "zip\\2.jpg", 100 * MIN + 4)
+    store, _, _ = session_with(s, tmp_path, "n", "n", "1", "n")
+    assert doubted(s, store) == ["in alpha.pdf", "zip\\1.jpg", "zip\\2.jpg"]
+
+    by_name = {i.path.removeprefix(DL + "\\"): i.public_id for i in eligible(s)}
+    store.set([by_name["in alpha.pdf"]], None, 8)  # said again: the user is sure
+    assert doubted(s, LabelStore(tmp_path)) == ["zip\\1.jpg", "zip\\2.jpg"]
+    store.set([by_name["zip\\1.jpg"], by_name["zip\\2.jpg"]], None, 9)
+    assert doubted(s, LabelStore(tmp_path)) == []
+
+
+def test_what_magnet_learned_later_can_raise_a_doubt(
+    s: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    arrive(s, "zephyr brochure.pdf", 1)
+    arrive(s, "holiday.pdf", 2)
+    store, _, _ = session_with(s, tmp_path, "n", "n")
+    assert doubted(s, store) == []
+    beta = registry.find(s, "beta").id
+    facts = [ReviewFact(n, 10 + n, beta, tokens=frozenset({"zephyr"})) for n in range(6)]
+    monkeypatch.setattr("magnet.evaluation.doubts.load_facts", lambda _: facts)
+    assert doubted(s, store) == ["zephyr brochure.pdf"]
+
+
+def test_an_answer_given_again_is_marked_and_can_be_undone(s: Session, tmp_path: Path) -> None:
+    arrive(s, "a.pdf", 1)
+    store, _, _ = session_with(s, tmp_path, "n")
+    assert "confirmed" not in (tmp_path / "labels.json").read_text(encoding="utf-8")
+    file = eligible(s)[0].public_id
+    store, _, _ = session_with(s, tmp_path, "2")
+    assert store.labels[file].confirmed and store.labels[file].project is not None
+    store, _, _ = session_with(s, tmp_path, "n", "u")
+    assert store.labels[file].project is not None

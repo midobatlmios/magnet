@@ -8,6 +8,23 @@ Never claim a feature works without a test that shows it.
 
 ---
 
+### 2026-12-24 — `label.py --doubtful`: only the answers Magnet doubts
+- Built: `scripts/label.py --doubtful` asks again only about "no project" answers where Magnet saw enough for a project when the file arrived, or would decide for one with what it has learned since. On the real data these are the 45 found by the measurement. Files answered together stay together.
+- Magnet's guess is not shown, so that it does not lead the answer. An answer given again is marked in `labels.json` as confirmed and is not asked a third time, so one can stop and go on later.
+- Files changed: backend/magnet/evaluation/{doubts,labels,label_cli}.py, backend/scripts/label.py, backend/tests/unit/{test_labels,test_rescan}.py, backend/tests/integration/{test_engine,test_no_user_file_changed}.py, docs/progress.md
+- Tests: **1,681 passed** (3 new), ruff, mypy and import contracts clean, coverage 95 %. The full run had 2 failures while the PC was very busy: hashes are made at the lowest priority and got no turn within 20 s, and a scan was faster than its test. Both are intended behaviour of Magnet; the tests no longer depend on the load (checked with every core busy).
+- Known limits: only answers that Magnet doubts are asked again. A wrong "no project" where Magnet saw nothing stays; it does not count as a wrong decision, but it does hide a file Magnet should have found.
+- Next: the user goes through the 45, then the measurement is repeated.
+
+### 2026-12-24 — Measured for GATE M3 on the answers so far (nothing changed)
+- Replayed on a frozen copy (`20261224-132800`): 395 files, 172 separate answers. The 90 files given to a project in the inbox are only **20 separate answers**, because files that landed together count once.
+- **Automatic decisions: 1 judged, and it is wrong.** The target (85 %, 200 checked) is not proven. Inbox recall 83.7 % (target 80 %): the right project is Magnet's first guess in 15 of 20 answers.
+- **The old answers are in doubt.** All 135 answers given with `label.py` on 13 December say "no project", without exception; five of the eight projects were registered only later. For 39 of them Magnet sees a project (36 times the same one), and for 6 more a word in the name points to a project of today. These 45 decide the result, and only the user can say which are wrong.
+- **A lower limit is not the answer:** without the 39, a limit of 0.25 instead of 0.60 gives 4 right and 3 wrong.
+- **Why the scores are low:** Firefox was in front at all 20. In 11 of them no window title named the project in the 15 minutes before. Most downloads come from one site that is used for everything, so the address says nothing.
+- **Learning helps:** if Magnet had known the other answers given in Magnet, it would decide 22 of 172 instead of 1. By today's answers 1 of these is right; 19 contradict one of the 45 doubtful answers, and 2 are wrong in any case. Best case 20 of 22; this looks into the future and is an upper limit.
+- Next: go through the 45 again, then measure once more. No rule is changed before that.
+
 ### 2026-12-24 — M6.9 "No user file changed" test
 - **The folder test:** a home folder with all kinds of files (marked downloads, photos, hidden, read-only and empty files, two names for one file, Git projects) goes through everything Magnet can do. Afterwards it is exactly the same, down to the change time that NTFS keeps for each file and folder.
 - **The watch over all tests:** in each of the 1,678 tests, Magnet's code may touch only its own files. A table says which module may touch which; the modules that look at the user's files may touch none. Rules in D63.

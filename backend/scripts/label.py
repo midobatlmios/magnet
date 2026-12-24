@@ -10,6 +10,7 @@ Usage::
     python scripts/label.py --stats               # only show the counts
     python scripts/label.py --skip-folder FOLDER  # never ask about files in this folder
     python scripts/label.py --redo                # go through answered files again
+    python scripts/label.py --doubtful            # only "no project" answers Magnet doubts
 """
 
 from __future__ import annotations

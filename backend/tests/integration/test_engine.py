@@ -49,6 +49,7 @@ from magnet.database.models import (
 from magnet.database.repositories import engine_state
 from magnet.engine import health
 from magnet.engine.engine import MagnetEngine
+from magnet.engine.hashes import HashJob
 from magnet.engine.pipeline import FilePipeline
 from magnet.files.identity import FileIdentity, get_identity
 from magnet.privacy.pause import PauseControl
@@ -81,6 +82,16 @@ def wait_for(cond: Callable[[], bool], timeout: float = 20.0) -> bool:
             return True
         time.sleep(0.1)
     return cond()
+
+
+def hash_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Do not wait until files and PC are quiet. At its usual low priority the job gets no
+    turn at all while every core is busy, as in a parallel test run."""
+    monkeypatch.setattr("magnet.engine.engine.HASH_INTERVAL_S", 0.2)
+    monkeypatch.setattr("magnet.engine.hashes.QUIET_MS", 0)
+    monkeypatch.setattr("magnet.engine.hashes.BUSY", 2.0)
+    job = partial(HashJob, lower_priority=lambda: None)
+    monkeypatch.setattr("magnet.engine.engine.HashJob", job)
 
 
 @pytest.fixture
@@ -410,9 +421,7 @@ def test_whole_folders_that_leave_and_files_that_come_back(
 ) -> None:
     """M6.2: Windows reports a folder as one path; a missing file is looked for at the start.
     Every file gets a content hash, and a missing one keeps it."""
-    monkeypatch.setattr("magnet.engine.engine.HASH_INTERVAL_S", 0.2)
-    monkeypatch.setattr("magnet.engine.hashes.QUIET_MS", 0)
-    monkeypatch.setattr("magnet.engine.hashes.BUSY", 2.0)
+    hash_at_once(monkeypatch)
     outside, project = settings.data_dir.parent / "outside", settings.data_dir.parent / "atlas"
     outside.mkdir()
     project.mkdir()
@@ -554,9 +563,7 @@ def test_a_move_to_another_drive_is_probable(
 ) -> None:
     """M6.3: Windows copies the file, with its modified time, and deletes the original.
     The pictures folder plays the part of the other drive."""
-    monkeypatch.setattr("magnet.engine.engine.HASH_INTERVAL_S", 0.2)
-    monkeypatch.setattr("magnet.engine.hashes.QUIET_MS", 0)
-    monkeypatch.setattr("magnet.engine.hashes.BUSY", 2.0)
+    hash_at_once(monkeypatch)
     monkeypatch.setattr("magnet.engine.moved.SETTLED_MS", 0)
 
     def identity(path: str) -> FileIdentity | None:
