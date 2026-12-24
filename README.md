@@ -31,9 +31,21 @@ backend/
   magnet/database/migrations/  Alembic migrations (shipped in the package)
   tests/         unit/, integration/, windows/ (real-monitoring, Windows only), fixtures/
   evaluation/    recordings/ (git-ignored), labels/, runs/
-  scripts/       evaluate.py, label.py, replay.py, kill_test.py
+  scripts/       evaluate.py, label.py, replay.py, kill_test.py, build_release.py
 docs/
 ```
+
+## Install
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe scripts\build_release.py
+```
+
+This makes `backend/dist/Magnet-<version>`. Start `Install Magnet.cmd` in it with a double
+click. No administrator rights are needed, and nothing is downloaded. Starting it again with
+a newer build is the update. To remove Magnet: Windows Settings, Apps, Installed apps (or
+`magnet uninstall`). What Magnet recorded stays in `%LOCALAPPDATA%\Magnet` in both cases.
 
 ## Setup (development)
 

@@ -59,8 +59,10 @@ GO_BACK = "to go back to the last backup, exit Magnet and run: magnet db restore
 def main() -> int:
     if os.environ.pop(ENGINE_ENV, None) is not None:
         return _engine()
-    if _windowless() and "run" in sys.argv[1:]:
-        return Launcher().run()
+    if _windowless():
+        for command, work in (("run", Launcher().run), ("open", _open), ("uninstall", _uninstall)):
+            if command in sys.argv[1:]:
+                return work()
     from magnet.cli import main as cli_main
 
     return cli_main()
@@ -276,6 +278,46 @@ def _windows_is_closing() -> bool:
     return bool(ctypes.WinDLL("user32").GetSystemMetrics(shutting_down))
 
 
+# ------------------------------------------------------------------ the Start menu, Windows' list
+
+
+def _open(wait_s: float = 60.0) -> int:
+    """A click on Magnet in the Start menu: show the page, and start Magnet if needed."""
+    from magnet.cli import main as cli_main
+
+    end, started = time.monotonic() + wait_s, False
+    while True:
+        err = io.StringIO()
+        code = cli_main(["open"], out=io.StringIO(), err=err)
+        if code == 0 or time.monotonic() >= end:
+            break
+        if not started:  # if it runs already, this one ends by itself
+            started = True
+            subprocess.Popen([sys.executable, "-m", "magnet", "run"], close_fds=True)
+        time.sleep(0.5)
+    if code != 0:
+        _message_box(f"Magnet's page does not open.\n\n{err.getvalue().strip()}")
+    return code
+
+
+def _uninstall() -> int:
+    """From Settings, Apps. There is no window to answer in, so a message asks."""
+    from magnet import install
+    from magnet.core.errors import MagnetError
+
+    question = f"Remove Magnet?\n\nWhat it recorded stays in {install.data_dir()}"
+    if not _message_box(question, ask=True):
+        return 1
+    said: list[str] = []
+    try:
+        install.uninstall(install.places(), said.append)
+    except (MagnetError, OSError) as exc:
+        _message_box(f"Magnet is not removed: {exc}")
+        return 1
+    _message_box("\n\n".join(said))
+    return 0
+
+
 # ------------------------------------------------------------------ telling the user
 
 
@@ -300,10 +342,12 @@ def _tell(text: str) -> None:
     threading.Thread(target=_message_box, args=(text,), daemon=True).start()
 
 
-def _message_box(text: str) -> None:  # pragma: no cover - replaced in the tests
+def _message_box(text: str, *, ask: bool = False) -> bool:  # pragma: no cover - replaced in tests
+    """With ``ask``: has the user said yes?"""
     if sys.platform != "win32":
-        return
+        return False
     import ctypes
 
-    warning, to_front = 0x30, 0x10000
-    ctypes.WinDLL("user32").MessageBoxW(None, text, "Magnet", warning | to_front)
+    warning, yes_or_no, to_front, yes = 0x30, 0x24, 0x10000, 6
+    kind = (yes_or_no if ask else warning) | to_front
+    return bool(ctypes.WinDLL("user32").MessageBoxW(None, text, "Magnet", kind) == yes)

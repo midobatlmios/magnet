@@ -22,8 +22,15 @@ from pathlib import Path
 from magnet.core.clock import ms_to_datetime
 from magnet.core.errors import MagnetError
 from magnet.database import migrate
+from magnet.launch import startup_log_path
 
-FOLDER = Path(__file__).resolve().parents[2] / "evaluation" / "recordings"
+_REPO = Path(__file__).resolve().parents[2]
+# An installed Magnet keeps them with its data: an update replaces the program folder (D62).
+FOLDER = (
+    _REPO / "evaluation" / "recordings"
+    if (_REPO / "pyproject.toml").is_file()
+    else startup_log_path().parent.parent / "snapshots"
+)
 LATEST = "latest"
 _STAMP = "%Y%m%d-%H%M%S"  # UTC
 

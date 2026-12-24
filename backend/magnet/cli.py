@@ -82,6 +82,8 @@ def build_parser() -> argparse.ArgumentParser:
     re_.add_argument("--all", action="store_true", help="also those decided by this engine")
     re_.add_argument("--dry-run", action="store_true", help="only count what would change")
     commands.add_parser("run", help="run the engine in this window until Ctrl+C")
+    remove = commands.add_parser("uninstall", help="remove the installed Magnet, not your data")
+    remove.add_argument("--yes", action="store_true", help="do not ask")
     start = commands.add_parser("autostart", help="start Magnet when you sign in to Windows")
     start.add_argument("set_to", nargs="?", choices=("on", "off"), help="default: show it")
     status = commands.add_parser(
@@ -289,6 +291,18 @@ def _autostart(out: TextIO, set_to: str | None) -> int:
     return EXIT_OK
 
 
+def _uninstall(out: TextIO, *, sure: bool) -> int:
+    from magnet import install
+
+    if not sure:
+        print("This removes Magnet, but not what it recorded.", file=out)
+        if input("Type yes to go on: ").strip().lower() != "yes":
+            print("Nothing was changed.", file=out)
+            return EXIT_ERROR
+    install.uninstall(install.places(), lambda text: print(text, file=out))
+    return EXIT_OK
+
+
 def _db_upgrade(settings: Settings, out: TextIO) -> int:
     # Writes the database, so it needs the write lock (architecture D6).
     with WriteLock(settings.data_dir):
@@ -382,6 +396,8 @@ def main(
                 return EXIT_ALREADY_RUNNING
         if args.command == "reattribute":
             return _reattribute(settings, out, everything=args.all, dry_run=args.dry_run)
+        if args.command == "uninstall":
+            return _uninstall(out, sure=args.yes)
         if args.command == "autostart":
             return _autostart(out, args.set_to)
         if args.command == "open":

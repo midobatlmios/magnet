@@ -36,7 +36,7 @@ def test_on_and_off(folder: Path) -> None:
     program = Path(sys.executable).with_name("pythonw.exe")
     assert link is not None and link.target is not None and link.working_dir is not None
     assert Path(link.target) == program
-    assert (Path(link.working_dir) / "magnet" / "launch.py").exists()
+    assert Path(link.working_dir) == Path.home()  # not a folder that must be replaceable
     assert "-m magnet run".encode("utf-16-le") in data
     assert shell.set_autostart(False) == "off" == shell.set_autostart(False)
     assert list(folder.iterdir()) == []

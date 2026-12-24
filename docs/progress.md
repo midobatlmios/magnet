@@ -3,10 +3,23 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0, M1, M2, M4 and M5 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1–M6.3 and M6.5–M6.7 done
-**Next up:** M6.8 (release build, per-user install). Check a clean stop after the next real shutdown (M6.6). M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
+**Current position:** M0, M1, M2, M4 and M5 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1–M6.3 and M6.5–M6.8 done
+**Next up:** sign in to Windows once and check that the installed Magnet starts (M6.8), then M6.9 ("No user file changed" test). Check a clean stop after the next real shutdown (M6.6). M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
 
 ---
+
+### 2026-12-24 — M6.8 Release build and per-user install
+- **The release** is a plain folder (87 MB): the official, signed Python, Magnet with its packages, and `Install Magnet.cmd` for a double click. `scripts/build_release.py` makes it in about 15 s and downloads nothing.
+- **Installing** needs no administrator: the program goes to `%LOCALAPPDATA%\Programs\Magnet`, with a Start menu entry, start at login, an entry in Windows' list of apps, and the `magnet` command in every new window.
+- **An update** checks the new version beside the old one first: every file, and whether it loads on this PC. Only then Magnet is stopped and the folders are swapped. If anything fails, the old version stays.
+- **Removing** it (Windows' list of apps, or `magnet uninstall`) takes the program away and leaves what was recorded. Rules in D62.
+- **Smart App Control is on** on this PC (it was thought to be off): Windows lets the installed copy start.
+- Files changed: backend/scripts/build_release.py, backend/magnet/{install,launch,cli}.py, backend/magnet/desktop/{shortcut,autostart}.py, backend/magnet/evaluation/snapshots.py, tests, README.md, docs/*
+- Tests: **1,672 passed** (25 new), ruff, mypy and import contracts clean, coverage 95 %. One of them does it all with real processes on data of its own: build, install, start, search, update while Magnet runs, removal from inside the folder. The full run had 1 failure, in the new test of the double click; corrected, and that file passes.
+- Gate status: for GATE M6, "installation works without administrator rights" is met in tests.
+- **Installed on the real PC** on 2026-12-24, 12:24 (user OK), with `Install Magnet.cmd`: Magnet of M6.7 stopped cleanly, the installed one was up about 10 s later, no record lost (16,813 files), database check ok, PATH only longer at its end, nothing blocked by Smart App Control. From now on the daily Magnet does not run from the repo: new code needs a build and an update.
+- Known limits: **the start at a real sign-in is not checked yet.** A build inside a watched folder (the repo is on the Desktop) is not recorded, but the watcher loses events for a few seconds and looks again. A release that is sent to another PC as a `.zip` from the internet is not tested: Windows marks such files and Smart App Control is stricter with them. The version number is still 0.0.1. The evaluation snapshot made so far stays in the repo folder; the settings page of an installed Magnet counts only its own.
+- Next: M6.9 — "No user file changed" test.
 
 ### 2026-12-24 — M6.7 Kill-during-write test
 - **The test:** `scripts/kill_test.py` runs the real engine on invented files in a temp folder, while an invented user saves, downloads, changes, moves and deletes files. The engine is ended the hard way at random moments, also during its start. After each kill the database is checked; at the end Magnet's record must be the same as the disk.
@@ -22,7 +35,7 @@ Never claim a feature works without a test that shows it.
 - Gate status: for GATE M6, "killing the engine during writes never corrupts the database" is met in tests.
 - Known limits: a kill ends the program, not the PC. **A power cut is not tested:** by SQLite's rules the database stays sound with our settings, but the last changes before it can be lost. A file that is moved from a folder that is not watched into a watched one counts as old during the first minute of a first look. Seen on the way, not looked into: 400 new files at once take about 13 s to be stored, most of it for the decisions.
 - **A mistake in the first test runs:** they read the real settings, so the test engine also looked at three real project folders (reading only, stored in temporary databases, deleted since). The script now ignores the user's settings, and those runs do not count above.
-- Not yet on the real data: needs a restart of Magnet.
+- Running on the real data since 2026-12-24, 11:35 (user OK): clean stop in 1.5 s, up again after 10 s, no record lost, database check ok, no errors.
 - Next: M6.8 — release build, per-user install (M6.4 is optional and still open).
 
 ### 2026-12-24 — M6.6 Start at login and crash watchdog
