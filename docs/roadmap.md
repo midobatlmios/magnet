@@ -232,7 +232,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
   - [x] Install it on this PC for real (2026-12-24, 12:24).
   - [ ] Sign in once and check that the installed Magnet starts by itself (user).
   Done when: Magnet starts at login on this PC without being blocked; install needs no admin rights.
-- [ ] **M6.9 "No user file changed" test** — hash a test folder before and after the full suite.
+- [x] **M6.9 "No user file changed" test** → `tests/guard.py`, `tests/integration/test_no_user_file_changed.py`, D63 — hash a test folder before and after the full suite.
 - [ ] **🚪 GATE M6** — see spec §13 M6 gate.
 
 ---

@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from magnet.files.metadata import read_head
+
 MAX_BYTES = 256 * 1024
 _WEB_SCHEMES = frozenset({"http", "https", "ssh", "git", "git+ssh"})
 # git@host:owner/repo. The host needs a dot: "C:\x" is a folder, "work:me/x" an SSH nickname.
@@ -80,11 +82,10 @@ def _inside(base: Path, target: str) -> Path | None:
 
 
 def _text(path: Path) -> str:
-    try:
-        with path.open("rb") as fh:
-            return fh.read(MAX_BYTES).decode("utf-8", errors="replace")
-    except (OSError, ValueError):  # ValueError: a null character in the path
+    """With full sharing: Git saves these files by renaming a new one over them."""
+    if "\0" in str(path):  # Windows would read the path only up to there
         return ""
+    return (read_head(str(path), MAX_BYTES) or b"").decode("utf-8", errors="replace")
 
 
 def _remotes(config: str) -> dict[str, str]:

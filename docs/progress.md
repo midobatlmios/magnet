@@ -3,10 +3,22 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0, M1, M2, M4 and M5 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1–M6.3 and M6.5–M6.8 done
-**Next up:** sign in to Windows once and check that the installed Magnet starts (M6.8), then M6.9 ("No user file changed" test). Check a clean stop after the next real shutdown (M6.6). M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
+**Current position:** M0, M1, M2, M4 and M5 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1–M6.3 and M6.5–M6.9 done
+**Next up:** sign in to Windows once and check that the installed Magnet starts (M6.8), then **GATE M6** (the user signs it off). Check a clean stop after the next real shutdown (M6.6). M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
 
 ---
+
+### 2026-12-24 — M6.9 "No user file changed" test
+- **The folder test:** a home folder with all kinds of files (marked downloads, photos, hidden, read-only and empty files, two names for one file, Git projects) goes through everything Magnet can do. Afterwards it is exactly the same, down to the change time that NTFS keeps for each file and folder.
+- **The watch over all tests:** in each of the 1,678 tests, Magnet's code may touch only its own files. A table says which module may touch which; the modules that look at the user's files may touch none. Rules in D63.
+- **Found and fixed:** Git's `HEAD`, `config` and `.git` files were read with Python's normal `open()`. Nothing was changed by that, but for the instant of the read Git could not have replaced such a file. Spec §2.4 asks for full sharing; they are now read that way.
+- **Also found:** about once in 100 times Windows leaves out the "modified" message for a quick change (9 of about 1,200 tries; as often without the new watch). In the 3 cases looked at closely, the next change, a new file and a rename arrived normally. The rescan, every 15 minutes, compares size and time and finds it. A test from M1 expected the message every time; it now allows for this.
+- Files changed: backend/magnet/projects/{git,discovery}.py, backend/tests/{guard,user_files,conftest}.py, backend/tests/integration/{test_no_user_file_changed,test_file_watcher_disk}.py, docs/*
+- Tests: **1,678 passed** (6 new), ruff, mypy and import contracts clean, coverage 95 %. The first full run had 1 failure (the "modified" message) and 2 errors (the tray icon's temporary file was missing in the table); both corrected, and those parts pass.
+- Gate status: for GATE M6, "no user file is changed" is met.
+- Known limits: the watch does not see other processes (the kill test and the release test start some) or calls that go straight to Windows; the folder test checks how those are made (read only, full sharing). Reading a file may update its "last read" time, as with any program.
+- **Installed on the real PC** on 2026-12-24, 13:22 (user OK), as an update over the running Magnet: clean stop, up again 4 s later, 16,837 files before and after, database check ok, nothing blocked by Smart App Control.
+- Next: GATE M6.
 
 ### 2026-12-24 — M6.8 Release build and per-user install
 - **The release** is a plain folder (87 MB): the official, signed Python, Magnet with its packages, and `Install Magnet.cmd` for a double click. `scripts/build_release.py` makes it in about 15 s and downloads nothing.

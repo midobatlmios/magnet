@@ -14,6 +14,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from tests.demo import Demo
+from tests.guard import guard
 from tests.web import NOW, Browser
 
 
@@ -25,6 +26,17 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         if "windows" in item.keywords:
             item.add_marker(skip)
+
+
+sys.addaudithook(guard.listen)
+
+
+@pytest.fixture(autouse=True)
+def _only_magnets_own_files() -> Iterator[None]:
+    """M6.9: no test may see Magnet change a file that is not its own."""
+    guard.found.clear()
+    yield
+    assert not guard.found, "a user's file:\n" + "\n".join(sorted(set(guard.found)))
 
 
 @pytest.fixture(autouse=True)

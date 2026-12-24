@@ -17,6 +17,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from magnet.files.metadata import read_head
+
 DEFAULT_DEPTH = 4
 GIT = ".git"
 MARKERS = frozenset(
@@ -161,10 +163,10 @@ def _repository(path: str, git: os.DirEntry[str]) -> Repository | None:
     try:
         if git.is_dir(follow_symlinks=False):
             return Repository(path) if Path(git.path, "HEAD").is_file() else None
-        with Path(git.path).open(encoding="utf-8", errors="replace") as fh:
-            kind, _, target = fh.read(4096).partition(":")
     except OSError:
         return None
+    head = read_head(git.path, 4096) or b""  # with full sharing
+    kind, _, target = head.decode("utf-8", errors="replace").partition(":")
     if kind.strip() != "gitdir":
         return None
     return Repository(path, is_submodule="/modules/" in target.replace("\\", "/"))
