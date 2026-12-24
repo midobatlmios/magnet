@@ -22,13 +22,13 @@ look at the files that were in it.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from magnet.collectors.known_folders import WatchedFolder, watch_roots
+from magnet.collectors.known_folders import WatchedFolder, first_look_began, watch_roots
 from magnet.core.logging import Sensitive, correlation, get_logger
 from magnet.core.observations import FileEventKind, FileObservation
 from magnet.database.models import FileEventSource, FileEventType, OriginSource
@@ -90,6 +90,7 @@ class FilePipeline:
         locate: Locate = path_of,
         rescan: Callable[[str], object] | None = None,
         attribute: Callable[[Session, int], object] | None = None,
+        first_look: Callable[[], Mapping[str, int]] = dict,
     ) -> None:
         self._queue = queue
         self._privacy = privacy
@@ -102,6 +103,7 @@ class FilePipeline:
         self._exif = exif
         self._attribute = attribute
         self._rescan = rescan
+        self._first_look = first_look
         self.reconciler = Reconciler(
             [str(f.path) for f in watch_roots(folders)], privacy, locate=locate
         )
@@ -198,6 +200,12 @@ class FilePipeline:
             self.stats.decision_errors += 1
             log.exception("attribution failed", extra={"file_id": file_id})
 
+    def _was_there(self, path: str, created_ms: int | None) -> bool:
+        """An old file that the user changed or moved before it was stored: the watcher saw
+        it, but it is not new (D61)."""
+        since = first_look_began(path, self._first_look())
+        return since is not None and created_ms is not None and created_ms < since
+
     def _facts(self, obs: FileObservation, path: str) -> repo.FileFacts | None:
         meta = self._metadata(path)
         if meta is None:
@@ -256,6 +264,6 @@ class FilePipeline:
             volume_serial=ident.volume_serial_for_db if ident else None,
             file_id_128=ident.file_id if ident else None,
             arrived_while_not_running=obs.source == "startup",
-            baseline=obs.source == "baseline",
+            baseline=obs.source == "baseline" or self._was_there(path, meta.created_ms),
             origins=tuple(origins),
         )

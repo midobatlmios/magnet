@@ -7,7 +7,8 @@ Run once when the engine starts, *before* the live watcher's events are trusted:
   from now on, but never attributed and never sent to the inbox. Without this the
   first start would flood the inbox with every existing file (≈ 2,900 on the dev
   machine, mostly project sources). A folder that is watched for the first time later on
-  (``new_roots``) starts in the same quiet way.
+  (``new_roots``) starts in the same quiet way. If Magnet crashed before all of them were
+  stored (``unfinished``), the rest is still a baseline: what is older than that first look.
 - **Later runs**: the folders are compared with what was recorded; differences are
   emitted with ``source="startup"`` — files that arrived (or changed, or vanished)
   while Magnet was off. They carry no live context, so they go to the inbox
@@ -22,12 +23,13 @@ recorded as an empty file.
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from magnet.collectors.downloads import DownloadTracker, is_temp_name
 from magnet.collectors.file_watcher import DEFAULT_SKIP_DIRS
+from magnet.collectors.known_folders import first_look_began
 from magnet.collectors.rescan import KnownFiles, differences
 from magnet.core.clock import Clock
 from magnet.core.logging import get_logger
@@ -79,8 +81,11 @@ def catch_up(
     skip_dirs: Iterable[str] = DEFAULT_SKIP_DIRS,
     privacy: PrivacyFilter | None = None,
     new_roots: Collection[str] = (),
+    unfinished: Mapping[str, int] | None = None,
 ) -> CatchUpResult:
-    """Bring the record up to date with the disk. Emits observations; returns counts."""
+    """Bring the record up to date with the disk. Emits observations; returns counts.
+
+    ``unfinished``: folders whose first look was cut off, and when it began."""
     now = clock.now_ms()
     result = CatchUpResult(first_run=last_run_ms is None)
     skip = tuple(skip_dirs)
@@ -94,7 +99,7 @@ def catch_up(
             root, known, now, root, skip_dirs=skip, privacy=privacy, source="startup"
         )
         for obs in found:
-            if quiet and obs.kind is FileEventKind.CREATED:
+            if obs.kind is FileEventKind.CREATED and _was_there(obs.path, unfinished or {}, quiet):
                 _send(emit, replace(obs, source="baseline"))
                 result.baseline += 1
                 continue
@@ -117,6 +122,19 @@ def catch_up(
         },
     )
     return result
+
+
+def _was_there(path: str, unfinished: Mapping[str, int], quiet: bool) -> bool:
+    """Is this file, not known yet, older than the first look at its folder?"""
+    since = first_look_began(path, unfinished)
+    if since is None:
+        return quiet
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return True  # gone again
+    born = getattr(st, "st_birthtime_ns", st.st_ctime_ns)  # stays when a file is moved
+    return bool(born // 1_000_000 < since)
 
 
 def _send(emit: Emit, obs: FileObservation) -> None:

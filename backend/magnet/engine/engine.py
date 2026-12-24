@@ -61,7 +61,7 @@ from magnet.core.errors import MagnetError
 from magnet.core.logging import get_logger
 from magnet.core.observations import ContextEvent, FileObservation, WindowObservation
 from magnet.database import migrate
-from magnet.database.backups import backup_dir, before_upgrade
+from magnet.database.backups import backup_dir, before_upgrade, finish_restore
 from magnet.database.engine import create_db_engine, empty_wal
 from magnet.database.lock import WriteLock
 from magnet.database.repositories import engine_state
@@ -94,6 +94,7 @@ HEARTBEAT_S = 60.0
 FOOTPRINT_S = 600.0
 FOOTPRINT_FILE = "footprint.jsonl"
 GATE_THREAD = "magnet-gate"
+FIRST_LOOK_GRACE_MS = 60_000  # the watcher reports a move some seconds late (D61)
 # Once a second: notices `magnet pause` promptly (a 5 s tick missed short pauses'
 # markers in M1.21 tests); it only reads one tiny file, so the cost is negligible.
 HOUSEKEEPING_S = 1.0
@@ -182,6 +183,8 @@ class MagnetEngine:
         self._folder_api = folder_api
         self._use_hooks = use_hooks and sys.platform == "win32"
         self._gate_tick_s = gate_tick_s
+        self._first_look: dict[str, int] = {}  # folders not stored yet, and since when (D61)
+        self._look_ends_ms: int | None = None
         self._lock = WriteLock(settings.data_dir)
         self.parts = EngineParts()
         self._running = False
@@ -202,6 +205,7 @@ class MagnetEngine:
         self._lock.acquire()  # raises LockHeldError if another engine runs
         self.started_at_ms = self.clock.now_ms()
         try:
+            finish_restore(s.db_path, backup_dir(s.data_dir), self.started_at_ms)
             before_upgrade(s.db_path, backup_dir(s.data_dir), self.started_at_ms)
             migrate.upgrade(s.db_path)
             p.db = create_db_engine(s.db_path)
@@ -216,10 +220,10 @@ class MagnetEngine:
             p.attribution = LiveAttribution(
                 s.idle_threshold_s * 1000, self.clock, attribution_settings(s)
             )
+            self._finish_forgetting()
             self._marker(ContextEvent.ENGINE_START)
-            self._heartbeat()
-
             self._start_files(last_run)
+            self._heartbeat()  # after the first look is noted: "ran before" means "has looked"
             self._start_collectors()
             p.commands = CommandInbox(s.data_dir, p.queue, self.clock)
             p.threads.append(
@@ -324,10 +328,16 @@ class MagnetEngine:
         roots = [str(f.path) for f in watch_roots(p.folders)]
         with Session(p.db) as session:
             before = engine_state.watched(session)
+            unfinished = engine_state.first_look(session)
         # Watched for the first time: what lies there already is not new (D17, D48).
         new_roots = [
             r for r in roots if before is not None and not any(is_within(r, b) for b in before)
         ]
+        first = roots if last_run is None else new_roots
+        looking = {**dict.fromkeys(first, self.clock.now_ms()), **unfinished}
+        self._first_look, self._look_ends_ms = looking, None
+        # Both notes wait as long as it takes: the writer can have thousands of files to do.
+        p.queue.call(lambda session: engine_state.record_first_look(session, looking), None)
         p.pipeline = FilePipeline(
             p.queue,
             p.privacy,
@@ -336,6 +346,7 @@ class MagnetEngine:
             history=p.history,
             rescan=self._rescan,
             attribute=p.attribution,
+            first_look=lambda: self._first_look,
         )
         reconciler, db = p.pipeline.reconciler, p.db
         p.tracker = DownloadTracker()
@@ -362,7 +373,7 @@ class MagnetEngine:
             roots, self._into_tracker, self.clock, request_rescan=p.rescanner.request
         )
         p.watcher = FileWatcher(p.processor, roots, on_events_lost=p.rescanner.on_events_lost)
-        gate = PeriodicThread(p.gate.tick, self._gate_tick_s, name=GATE_THREAD).start()
+        gate = PeriodicThread(self._gate_round, self._gate_tick_s, name=GATE_THREAD).start()
         p.threads.insert(0, gate)
         p.watcher.start()  # before the catch-up scan: nothing slips in between
         p.catch_up = catch_up(
@@ -374,9 +385,23 @@ class MagnetEngine:
             tracker=p.tracker,
             privacy=p.privacy,
             new_roots=new_roots,
+            unfinished=unfinished,
         )
-        p.queue.call(lambda session: engine_state.record_watched(session, roots))
+        p.queue.call(lambda session: engine_state.record_watched(session, roots), None)
+        self._look_ends_ms = self.clock.now_ms() + FIRST_LOOK_GRACE_MS
         p.rescanner.start()
+
+    def _gate_round(self) -> None:
+        gate, queue, ends = self.parts.gate, self.parts.queue, self._look_ends_ms
+        if gate is None or queue is None:
+            return
+        gate.tick()
+        if not self._first_look or ends is None or self.clock.now_ms() < ends:
+            return
+        # Not at a stop: what the watcher still holds then is seen at the next start.
+        if not gate.waits_since(ends):
+            self._first_look = {}  # the old files are all handed to the writer before this
+            queue.submit(lambda session: engine_state.record_first_look(session, {}))
 
     def _file_stops(self) -> list[tuple[str, Callable[[], object]]]:
         """How to stop following files, in order. The last step hands on what waits."""
@@ -553,9 +578,9 @@ class MagnetEngine:
             db = p.db
             if everything:
                 # The files on the disk are then as on the first day: known, not new.
-                self._restart_files(None, lambda: forget(self.write, everything=True))
+                self._restart_files(None, lambda: self._forget(everything=True))
             else:
-                forget(self.write, everything=False)
+                self._forget(everything=False)
             if p.history is not None:
                 p.history.clear()
             try:
@@ -567,6 +592,29 @@ class MagnetEngine:
                 if p.collector is not None:  # last: the window in front is news from here on
                     p.collector.start_over()
         self._write_status()
+
+    def _forget(self, *, everything: bool, begin: bool = True) -> None:
+        if begin:
+            now = self.clock.now_ms()
+            self.write(
+                lambda s: engine_state.record_forgetting(s, everything=everything, now_ms=now)
+            )
+        forget(self.write, everything=everything)
+        self.write(engine_state.record_forgotten)
+
+    def _finish_forgetting(self) -> None:
+        """Magnet ended while the history was deleted, and nothing was recorded since then.
+        The copies follow in the first round of ``SafetyJob``."""
+        p = self.parts
+        if p.db is None or p.queue is None:
+            return
+        db = p.db
+        with Session(db) as session:
+            what = engine_state.get(session, engine_state.FORGETTING)
+        if what is not None:
+            log.warning("deleting the history was cut off: it is finished now")
+            self._forget(everything=what == "everything", begin=False)
+            p.queue.alone(lambda: empty_wal(db))
 
     def write(self, work: Callable[[Session], T]) -> T:
         """Run ``work`` on the single writer, as one transaction, and wait for it."""

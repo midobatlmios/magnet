@@ -68,7 +68,7 @@ class SafetyJob:
     def run(self) -> None:
         """At the start, then every hour: each step does nothing until it is due."""
         with self._lock:
-            self._round(self._check, self._copy, self._clear_titles)
+            self._round(self._check, self._forget_copies, self._copy, self._clear_titles)
 
     def clear_titles(self) -> None:
         """Now, because the user keeps them for fewer days."""
@@ -78,7 +78,7 @@ class SafetyJob:
     def start_over(self) -> None:
         """The history was deleted: delete the copies, and make one of what is left."""
         with self._lock:
-            backups.delete_all(self.folder)
+            self._delete_copies()
             self._round(self._copy)
 
     def _round(self, *steps: Callable[[], None]) -> None:
@@ -109,6 +109,18 @@ class SafetyJob:
         self._found(problem)
         if full and problem is None:  # one that fails is not noted: the next round repeats it
             self._queue.call(lambda s: engine_state.record_full_check(s, now))
+
+    def _forget_copies(self) -> None:
+        """The history was deleted, but Magnet ended before the copies were, or one of them
+        was in use."""
+        with Session(self._db) as session:
+            left = engine_state.get(session, engine_state.FORGET_COPIES)
+        if left is not None:
+            self._delete_copies()
+
+    def _delete_copies(self) -> None:
+        backups.delete_all(self.folder)
+        self._queue.call(lambda s: engine_state.drop(s, engine_state.FORGET_COPIES))
 
     def _copy(self) -> None:
         now = self._clock.now_ms()

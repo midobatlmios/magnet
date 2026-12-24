@@ -262,6 +262,11 @@ class StabilityGate:
         with self._lock:
             return [w.obs.path for w in self._waiting.values()]
 
+    def waits_since(self, ms: int) -> bool:
+        """Is a file still waiting that was here at this time already?"""
+        with self._lock:
+            return any(w.since_ms <= ms for w in self._waiting.values())
+
     # ------------------------------------------------------------ internals
 
     def _unchanged_since_release(self, k: str, w: _Waiting) -> bool:

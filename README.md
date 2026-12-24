@@ -31,7 +31,7 @@ backend/
   magnet/database/migrations/  Alembic migrations (shipped in the package)
   tests/         unit/, integration/, windows/ (real-monitoring, Windows only), fixtures/
   evaluation/    recordings/ (git-ignored), labels/, runs/
-  scripts/       evaluate.py, label.py, replay.py
+  scripts/       evaluate.py, label.py, replay.py, kill_test.py
 docs/
 ```
 

@@ -3,10 +3,27 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0, M1, M2, M4 and M5 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1–M6.3, M6.5 and M6.6 done
-**Next up:** M6.7 (kill-during-write test). Check a clean stop after the next real shutdown (M6.6). M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
+**Current position:** M0, M1, M2, M4 and M5 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1–M6.3 and M6.5–M6.7 done
+**Next up:** M6.8 (release build, per-user install). Check a clean stop after the next real shutdown (M6.6). M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
 
 ---
+
+### 2026-12-24 — M6.7 Kill-during-write test
+- **The test:** `scripts/kill_test.py` runs the real engine on invented files in a temp folder, while an invented user saves, downloads, changes, moves and deletes files. The engine is ended the hard way at random moments, also during its start. After each kill the database is checked; at the end Magnet's record must be the same as the disk.
+- **Result:** the database was sound after every kill: no damage, no file stored by half, nothing gone that was stored before. In the last round: 120 kills (8 runs of 15), 38 of them during the start.
+- **Chosen moments as well** (`test_kill.py`): a copy of the database files at every single step of a database update, the log file cut off at 81 places, each step of going back to a backup, and the first, middle and last step of deleting the history.
+- **Four mistakes found and fixed.** The database was sound in all of them, but the work of many steps was not finished afterwards (rules in D61):
+  - A kill during the first look at the folders: the old files then came to the inbox as new ones.
+  - The same without a kill, for an old file that the user changes or moves in the first seconds.
+  - A kill during "Delete the history": the rest of it stayed, also in the backups. Now the next start finishes it.
+  - A kill while going back to a backup: the next start would have begun an empty database.
+- Files changed: backend/magnet/engine/{engine,pipeline,safety}.py, backend/magnet/database/{backups.py,repositories/engine_state.py}, backend/magnet/collectors/{startup,known_folders}.py, backend/magnet/files/stability.py, backend/magnet/cli.py, backend/scripts/kill_test.py, tests, README.md, docs/*
+- Tests: **1,647 passed** (10 new), ruff, mypy and import contracts clean, coverage 95 %. With the fixes switched off, the tests for them fail.
+- Gate status: for GATE M6, "killing the engine during writes never corrupts the database" is met in tests.
+- Known limits: a kill ends the program, not the PC. **A power cut is not tested:** by SQLite's rules the database stays sound with our settings, but the last changes before it can be lost. A file that is moved from a folder that is not watched into a watched one counts as old during the first minute of a first look. Seen on the way, not looked into: 400 new files at once take about 13 s to be stored, most of it for the decisions.
+- **A mistake in the first test runs:** they read the real settings, so the test engine also looked at three real project folders (reading only, stored in temporary databases, deleted since). The script now ignores the user's settings, and those runs do not count above.
+- Not yet on the real data: needs a restart of Magnet.
+- Next: M6.8 — release build, per-user install (M6.4 is optional and still open).
 
 ### 2026-12-24 — M6.6 Start at login and crash watchdog
 - **Clean stop at a shutdown:** the engine no longer depends on the small starter program of the venv, which Windows ends first. So Windows can ask Magnet, and it stops cleanly.
@@ -16,7 +33,7 @@ Never claim a feature works without a test that shows it.
 - Files changed: backend/magnet/{launch,cli}.py, backend/magnet/desktop/{autostart,shell}.py, backend/magnet/engine/{status_report,gate,session_log}.py, backend/magnet/api/{services.py,routes/settings.py,templates/settings.html}, tests, docs/*
 - Tests: **1,637 passed** (23 new), ruff, mypy and import contracts clean, coverage 95 %. One of them runs the whole background Magnet with real processes, on data of its own: the engine is ended like a crash and comes back; then the starter is ended without asking, and the engine still stops cleanly when it gets Windows' shutdown messages. The full run had 1 failure, in an older test that read a folder setting now replaced for all tests; corrected, and that file passes.
 - Gate status: unchanged.
-- Known limits: **a real shutdown of Windows is not tested yet**, only the same steps by hand; to check after the next one. An engine that hangs but does not end is not started again (`magnet status` and the tray show it). Ending Magnet in the Task Manager counts as a crash: it comes back; "Exit" is the way to stop it. Memory of the launcher: about 13 MB. Not running on the real data yet: Magnet needs a restart.
+- Known limits: **a real shutdown of Windows is not tested yet**, only the same steps by hand; to check after the next one. An engine that hangs but does not end is not started again (`magnet status` and the tray show it). Ending Magnet in the Task Manager counts as a crash: it comes back; "Exit" is the way to stop it. Memory of the launcher: about 13 MB. Running on the real data since 2026-12-24 08:52: clean stop in 0.9 s, up again after 3 s, nothing failed.
 - Next: M6.7 — kill-during-write test (M6.4 is optional and still open).
 
 ### 2026-12-23 — M6.5 Integrity checks and daily backups

@@ -12,7 +12,7 @@ recursive watcher (D1) never watches the same tree twice.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import Literal, Protocol
@@ -107,3 +107,8 @@ def folder_for(path: Path | str, folders: Iterable[WatchedFolder]) -> WatchedFol
         if is_within(path, f.path) and (best is None or len(_key(f.path)) > len(_key(best.path))):
             best = f
     return best
+
+
+def first_look_began(path: str, looks: Mapping[str, int]) -> int | None:
+    """``looks``: folders whose first look is not finished, and when it began."""
+    return next((since for folder, since in looks.items() if is_within(path, folder)), None)

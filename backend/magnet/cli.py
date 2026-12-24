@@ -292,9 +292,10 @@ def _autostart(out: TextIO, set_to: str | None) -> int:
 def _db_upgrade(settings: Settings, out: TextIO) -> int:
     # Writes the database, so it needs the write lock (architecture D6).
     with WriteLock(settings.data_dir):
+        folder, now = backups.backup_dir(settings.data_dir), SystemClock().now_ms()
+        backups.finish_restore(settings.db_path, folder, now)
         before = migrate.current_revision(settings.db_path)
-        folder = backups.backup_dir(settings.data_dir)
-        backups.before_upgrade(settings.db_path, folder, SystemClock().now_ms())
+        backups.before_upgrade(settings.db_path, folder, now)
         after = migrate.upgrade(settings.db_path)
     if before == after:
         print(f"Database already at revision {after}: {settings.db_path}", file=out)

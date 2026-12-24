@@ -38,6 +38,7 @@ KEEP = 7
 FREE_BYTES = 1_000_000_000  # what must be left on the disk after a copy
 _PREFIX, _REPLACED = "magnet-", "replaced-"
 _STAMP = "%Y%m%d-%H%M%S"  # UTC
+_LOG = ("-wal", "-shm")  # what SQLite keeps beside a database in use
 _DAMAGE = (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
 
 
@@ -206,6 +207,36 @@ def find(folder: Path, day: str | None) -> Backup:
     raise DatabaseError(f"there is no backup of {day} (see: magnet db backups)")
 
 
+def finish_restore(db_path: Path, folder: Path, now_ms: int) -> None:
+    """After a crash in ``restore``: without this the next start would find no database and
+    begin an empty one. The caller holds ``magnet.lock``."""
+    unfinished, ready = _restoring(db_path)
+    if not db_path.exists() and ready.exists():
+        moved = sorted(folder.glob(f"{_REPLACED}*.db"))
+        aside = moved[-1] if moved else _aside(folder, now_ms)
+        for suffix in _LOG:
+            log_file, to = (p.with_name(p.name + suffix) for p in (db_path, aside))
+            if log_file.exists():
+                when_free(partial(log_file.replace, to))
+        when_free(partial(ready.rename, db_path))
+        log.warning("going back to a backup was cut off: it is finished now")
+    _remove([unfinished, ready])
+
+
+def _restoring(db_path: Path) -> tuple[Path, Path]:
+    """The copy while it is written, and when it is complete."""
+    return (
+        db_path.with_name(db_path.name + ".copying"),
+        db_path.with_name(db_path.name + ".restoring"),
+    )
+
+
+def _aside(folder: Path, now_ms: int) -> Path:
+    while (path := folder / f"{_REPLACED}{ms_to_datetime(now_ms).strftime(_STAMP)}.db").exists():
+        now_ms += 1000
+    return path
+
+
 def restore(db_path: Path, folder: Path, backup: Backup, now_ms: int) -> Path | None:
     """Put this copy in the place of the database. The caller holds ``magnet.lock``. Returns
     where the database is that was there until now."""
@@ -215,16 +246,19 @@ def restore(db_path: Path, folder: Path, backup: Backup, now_ms: int) -> Path | 
             f"the backup of {backup.day} is damaged too: {problem}. "
             "Take an older one (see: magnet db backups)"
         )
-    ready = db_path.with_name(db_path.name + ".restoring")
-    while (aside := folder / f"{_REPLACED}{ms_to_datetime(now_ms).strftime(_STAMP)}.db").exists():
-        now_ms += 1000
+    finish_restore(db_path, folder, now_ms)
+    unfinished, ready = _restoring(db_path)
+    aside = _aside(folder, now_ms)
     undo: list[Callable[[], object]] = []
     try:
-        shutil.copyfile(backup.path, ready)
-        with ready.open("rb+") as copy:
+        shutil.copyfile(backup.path, unfinished)
+        with unfinished.open("rb+") as copy:
             os.fsync(copy.fileno())  # really on the disk before the old one goes
-        # The log first: SQLite would play an old one into the restored database.
-        for suffix in ("-wal", "-shm", ""):
+        unfinished.replace(ready)
+        # The database first: from here until the last step it is missing, and that tells
+        # ``finish_restore`` where a crash cut this off. Its log must go too: SQLite would
+        # play it into the restored database.
+        for suffix in ("", *_LOG):
             old, new = (p.with_name(p.name + suffix) for p in (db_path, aside))
             if old.exists():
                 when_free(partial(old.rename, new))
@@ -233,7 +267,7 @@ def restore(db_path: Path, folder: Path, backup: Backup, now_ms: int) -> Path | 
     except OSError as exc:
         for step in reversed(undo):
             step()
-        ready.unlink(missing_ok=True)
+        _remove([unfinished, ready])
         raise DatabaseError(
             f"nothing was changed: the database is in use by another program ({exc.strerror})"
         ) from exc
