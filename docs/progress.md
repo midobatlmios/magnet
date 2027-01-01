@@ -3,10 +3,20 @@
 One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
-**Current position:** M0, M1, M2, M4 and M5 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1–M6.3 and M6.5–M6.9 done
-**Next up:** sign in to Windows once and check that the installed Magnet starts (M6.8), then **GATE M6** (the user signs it off). Check a clean stop after the next real shutdown (M6.6). M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
+**Current position:** M0, M1, M2, M4, M5 and M6 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1–M6.3 and M6.5–M6.9 done
+**Next up:** the user checks the automatic decisions on the Accuracy page, then measure again for **GATE M3**. M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
 
 ---
+
+### 2026-12-31 — A week on the real PC: stops and starts with Windows (nothing changed in the code)
+- Compared Magnet's log with the Windows log from 2026-12-24 17:40 to 2026-12-31 08:46.
+- **Stop (M6.6):** at all 10 normal shutdowns or sign-outs Magnet stopped cleanly before Windows went on. On the evening of the 24th Windows itself did not finish shutting down; Magnet had already stopped.
+- **Start (M6.8):** running after all 11 sign-ins, 36 to 86 s after the sign-in.
+- **One real crash:** on the 28th Windows went down with a blue screen (0x00020001, hypervisor) while Magnet was recording. Magnet ran again 59 s after the next sign-in; the database is sound.
+- No errors in the log. 77 warnings, all the known one: Windows reported more changes at once than fit, so the folder was scanned again.
+- Seen on the way: 34 new files outside project folders, 7 of them assigned automatically (12 in all). None of the 12 has been checked by the user yet.
+- Gate status: all five conditions of spec §13 are met. **GATE M6 signed off by the user, 2026-12-31.**
+- Next: check the automatic decisions on the Accuracy page (GATE M3, spec §11.2).
 
 ### 2026-12-24 — Learning no longer takes "whatsapp" for a sign of a project
 - **The 45 doubtful answers are confirmed** by the user: again "no project" for all, also when asked about the product pictures of 10 December. The old answers count; the tuning of M3.14, which rests on them, stands.

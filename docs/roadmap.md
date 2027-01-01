@@ -224,16 +224,16 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 - [ ] **M6.4 Optional USN journal** — only with elevation.
 - [x] **M6.5 Integrity checks + daily backups (keep 7)** → `database/backups.py`, `engine/safety.py`, `magnet db backups`, `magnet db restore`, D59.
 - [x] **M6.6 Start at login + crash watchdog** (3 restarts/hour) → `launch.py`, `desktop/autostart.py`, `magnet autostart`, D60. Track the real engine PID (from `magnet.lock`), not the venv launcher's (found in M1.2). "Exit" in the tray is a clean stop, not a crash: do not start Magnet again after it (M5.8). If the database cannot be opened at all, Magnet does not start and there is no tray icon to say so: the user must be told, with the way back (`magnet db restore`, M6.5). **At a real shutdown Magnet does not stop cleanly** (found 2026-12-24, see the log of M6.5): probably Windows ends the venv starter (`pythonw.exe`, no window) first, and Magnet dies with it. Start Magnet without the starter, or make it independent of it, and check with a real sign-out.
-  - [ ] Check after a real shutdown or sign-out of Windows: `magnet status` must show a clean stop at that time (only possible by hand).
+  - [x] Check after a real shutdown or sign-out of Windows: Magnet must have stopped cleanly at that time (10 of 10 normal shutdowns, 2026-12-24 to 30).
 - [x] **M6.7 Kill-during-write test** → `scripts/kill_test.py`, `tests/integration/test_kill.py`, D61
 - [x] **M6.8 Release build, per-user install** → `scripts/build_release.py`, `magnet/install.py`, D62 — ⚠ Smart App Control (D13)
   First prototype: plain `.py` files launched by the signed `pythonw.exe` (no PyInstaller `.exe`). Check it starts at login on this PC with Smart App Control on. Only if that fails: PyInstaller + code signing, or the user's choice on Smart App Control.
   Smart App Control was off on 2026-12-23 (user), and is on again (checked 2026-12-24, before and during the tests).
   - [x] Install it on this PC for real (2026-12-24, 12:24).
-  - [ ] Sign in once and check that the installed Magnet starts by itself (user).
+  - [x] Sign in once and check that the installed Magnet starts by itself (11 of 11 sign-ins, 2026-12-25 to 31).
   Done when: Magnet starts at login on this PC without being blocked; install needs no admin rights.
 - [x] **M6.9 "No user file changed" test** → `tests/guard.py`, `tests/integration/test_no_user_file_changed.py`, D63 — hash a test folder before and after the full suite.
-- [ ] **🚪 GATE M6** — see spec §13 M6 gate.
+- [x] **🚪 GATE M6** — see spec §13 M6 gate. **Signed off by the user, 2026-12-31.**
 
 ---
 
