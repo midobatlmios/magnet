@@ -1,7 +1,8 @@
-"""M3.9: the four-check decision rule and the M3 engine."""
+"""M3.9: the decision rule and the M3 engine; D64: the screen alone never decides."""
 
 from __future__ import annotations
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -12,6 +13,7 @@ from magnet.attribution import (
     Candidate,
     Evidence,
     Family,
+    Focus,
     Outcome,
     Project,
 )
@@ -38,9 +40,28 @@ def test_no_candidates_is_unattributed() -> None:
 
 
 def test_clear_winner_is_assigned() -> None:
-    result, c = outcome(ranked(ev(1, Family.DIRECT, 0.85), ev(2, Family.SESSION, 0.2)), DEFAULT)
+    found = ranked(
+        ev(1, Family.DIRECT, 0.85), ev(1, Family.LEARNED, 0.3), ev(2, Family.SESSION, 0.2)
+    )
+    result, c = outcome(found, DEFAULT)
     assert result is Outcome.AUTO
     assert c.passed
+
+
+@pytest.mark.parametrize("more", [(), (Family.SESSION,)])
+def test_what_was_on_the_screen_never_decides_alone(more: tuple[Family, ...]) -> None:
+    """Ten of ten such decisions were wrong on real files (2027-01-01)."""
+    screen = (ev(1, Family.DIRECT, 0.85), *(ev(1, f, 0.4) for f in more))
+    result, c = outcome(ranked(*screen), DEFAULT)
+    assert result is Outcome.UNSURE  # the inbox shows it as the guess
+    assert (c.strength, c.margin, c.about_the_file) == (True, True, False)
+    for family in (Family.ORIGIN, Family.LEARNED, Family.FOCUS):
+        assert outcome(ranked(*screen, ev(1, family, 0.3)), DEFAULT)[0] is Outcome.AUTO
+    # It has to point to the same project, and to count at all.
+    assert not checks(ranked(*screen, ev(2, Family.LEARNED, 0.3)), DEFAULT).about_the_file
+    off = AttributionSettings(weight_learned=0.0)
+    found = rank({1: [*screen, ev(1, Family.LEARNED, 0.8)]}, off)
+    assert outcome(found, off)[0] is Outcome.UNSURE
 
 
 def test_too_weak_is_unsure_then_unattributed() -> None:
@@ -51,7 +72,7 @@ def test_too_weak_is_unsure_then_unattributed() -> None:
 
 
 def test_boundaries_are_inclusive() -> None:
-    exact = ranked(ev(1, Family.DIRECT, 0.6))
+    exact = ranked(ev(1, Family.LEARNED, 0.6))
     assert outcome(exact, DEFAULT)[0] is Outcome.AUTO
     assert outcome(ranked(ev(1, Family.FOCUS, 0.25)), DEFAULT)[0] is Outcome.UNSURE
     margin = ranked(ev(1, Family.DIRECT, 0.8), ev(2, Family.DIRECT, 0.6))
@@ -127,12 +148,13 @@ def test_engine_end_to_end() -> None:
         "Code.exe",
         window_title="x - atlas-web - Visual Studio Code",
     )
-    download = AttributionInputs(
-        ArrivingFile(r"C:\Users\sam\Downloads\b.pdf", T), (ATLAS, OTHER), windows=(code,)
-    )
-    d = engine.decide(download)
+    b = ArrivingFile(r"C:\Users\sam\Downloads\b.pdf", T)
+    d = engine.decide(AttributionInputs(b, (ATLAS, OTHER), windows=(code,)))
+    assert (d.outcome, d.project_id, d.candidates[0].project_id) == (Outcome.UNSURE, None, 1)
+    focused = AttributionInputs(b, (ATLAS, OTHER), windows=(code,), focus=Focus(1, T - 60_000))
+    d = engine.decide(focused)
     assert (d.outcome, d.project_id) == (Outcome.AUTO, 1)
-    assert engine.decide(download) == d  # same inputs, same decision
+    assert engine.decide(focused) == d  # same inputs, same decision
 
     nothing = AttributionInputs(ArrivingFile(r"C:\Users\sam\Downloads\c.pdf", T), (ATLAS, OTHER))
     assert engine.decide(nothing).outcome is Outcome.UNATTRIBUTED

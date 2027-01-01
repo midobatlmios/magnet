@@ -1,7 +1,7 @@
 """Explanations: a decision as stored data and as plain sentences (spec §5.6). Pure.
 
 Every decision is stored with, for each candidate, its score and all its evidence (the
-items that counted are marked), the four checks and the engine version, so that it can
+items that counted are marked), the checks and the engine version, so that it can
 be explained years later without running the engine again.
 
 Window titles are kept in their own field of each item, never in the reason text, so that
@@ -68,6 +68,7 @@ def to_json(decision: Decision) -> str:
             "margin": checks.margin,
             "not_ambient_only": checks.not_ambient_only,
             "no_contradiction": checks.no_contradiction,
+            "about_the_file": checks.about_the_file,
         },
         "candidates": [_candidate(c) for c in decision.candidates],
     }
@@ -138,6 +139,7 @@ _FAILED = {
     "margin": "another project is too close",
     "not_ambient_only": "only recent activity points to it, and other projects were active too",
     "no_contradiction": "the file is inside another project's folder",
+    "about_the_file": "only what was open at the time points to it, nothing about the file itself",
 }
 
 

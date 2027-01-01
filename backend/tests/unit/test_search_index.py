@@ -125,10 +125,11 @@ def test_origin_domains(engine: Engine) -> None:
     broken = OriginData(OriginSource.ZONE_IDENTIFIER, host_url="about:internet", tab_url="http://[")
     with Session(engine) as s:
         f = record(s, "main.zip", zone)
-        record(s, "other.zip", broken)
+        unknown = record(s, "other.zip", broken)
         row = s.get_one(FileSearchRow, f)
         assert row.domains == "codeload.github.com\ngithub.com\ndocs.example.com"
         assert find(s, "github.com", "domains") == [f]
+        assert s.get_one(FileSearchRow, unknown).domains == ""  # "about" is no site
         assert find(s, "secret") == []  # hosts only, never the rest of an address
 
 

@@ -8,6 +8,17 @@ Never claim a feature works without a test that shows it.
 
 ---
 
+### 2027-01-01 — The screen alone no longer decides; "about:internet" is no address (D64)
+- **The user checked 10 automatic decisions: 0 right, 10 wrong** (all "no project"). Causes: in 8 one window decided (project open in VS Code, or its repository in Firefox); in 2 Explorer plus a learned site "about", which was `about:internet`, the note for "address not known". That one was already visible in the numbers of 2026-12-24 and was overlooked.
+- **Fixed:** a fifth check (`about_the_file`) asks for a clue besides the screen; `about:` and the like are not read as addresses, in the evidence, in learning and in the search index.
+- **Measured** on a fresh copy (`20270101-110229`, 197 separate answers, 22 with a project): wrong automatic decisions 11 → 0, right ones 0 → 0, right first guesses 16 of 22 before and after. Inbox recall 80.7 %, 11.8 files per active day. Saved in `evaluation/runs/`.
+- Invented files: 47 (8 new: 3 for these mistakes, 5 clear ones with two clues); 6 with only a window are now `either` instead of `auto`. Result 8 of 8 right, none wrong, none missed; accepted as the new lower limit for the guard.
+- Files changed: backend/magnet/attribution/{decision,explanations,families,types}.py, backend/magnet/core/addresses.py (new), backend/magnet/{engine/decisions,search/index}.py, backend/tests/fixtures/*, backend/tests/unit/* (9 files), docs/*
+- Tests: **1,699 in all, 1,698 passed** (17 new), 1 left out because the screen was locked (real window hooks; not touched by this change). ruff, mypy and import contract clean, coverage 95 %.
+- Gate status: **GATE M3 open**; precision has no data now, because nothing outside project folders is decided automatically on these answers.
+- Known limits: 141 files still have "about" as a site in the search index (new ones do not). A lesson with a narrow lead (10 answers for, 9 against) still counts as a weak clue. Not installed yet.
+- Next: install; then give Magnet more clues about the files themselves.
+
 ### 2026-12-31 — A week on the real PC: stops and starts with Windows (nothing changed in the code)
 - Compared Magnet's log with the Windows log from 2026-12-24 17:40 to 2026-12-31 08:46.
 - **Stop (M6.6):** at all 10 normal shutdowns or sign-outs Magnet stopped cleanly before Windows went on. On the evening of the 24th Windows itself did not finish shutting down; Magnet had already stopped.

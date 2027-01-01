@@ -111,7 +111,7 @@ def decisions(engine: Engine) -> list[tuple[str, str, int | None]]:
         ]
 
 
-def test_a_new_download_is_decided_with_the_window_in_front(
+def test_the_window_in_front_gives_a_guess_and_decides_with_the_focus(
     engine: Engine, queue: WriteQueue
 ) -> None:
     pid = setup(engine)
@@ -120,16 +120,22 @@ def test_a_new_download_is_decided_with_the_window_in_front(
     live = LiveAttribution(IDLE, FakeClock(T0 + 5_000))
     pipe = pipeline(queue, disk, live)
     arrive(pipe, queue, DOWNLOADS + r"\data.json")
-    assert decisions(engine) == [("data.json", "auto", pid)]
+    assert decisions(engine) == [("data.json", "unsure", None)]
     assert live.decided == 1
     with Session(engine) as s:
         row = s.scalars(select(AttributionRow)).one()
         assert row.decided_at == T0 + 5_000 and row.has_titles
         assert row.engine_version == MagnetEngine.version
+        assert [c.project_id for c in load(row).candidates] == [pid]
+    queue.call(lambda s: choose(s, pid, T0 - 5_000))
+    disk.files[DOWNLOADS + r"\more.json"] = 2
+    arrive(pipe, queue, DOWNLOADS + r"\more.json")
+    assert decisions(engine)[1:] == [("more.json", "auto", pid)]
 
 
 def test_the_users_own_limits_count_for_the_next_file(engine: Engine, queue: WriteQueue) -> None:
-    setup(engine)
+    pid = setup(engine)
+    queue.call(lambda s: choose(s, pid, T0 - 5_000))
     disk = Disk()
     live = LiveAttribution(IDLE, FakeClock(T0))
     pipe = pipeline(queue, disk, live)

@@ -1,6 +1,6 @@
 """The decision rule and the M3 engine (spec §5.6). Pure.
 
-A file is assigned automatically only when all four checks pass:
+A file is assigned automatically only when all five checks pass:
 
 1. **strength:** the best score is at least ``auto_min_score`` (0.60);
 2. **margin:** it leads the runner-up by at least ``auto_min_margin`` (0.20), or it is
@@ -8,7 +8,11 @@ A file is assigned automatically only when all four checks pass:
 3. **not ambient-only:** if recent activity (family S) is the best project's only support,
    no other project had activity in the session window;
 4. **no decisive contradiction:** no other project has an origin item at 1.0 (saved
-   inside its folder).
+   inside its folder);
+5. **about the file:** something besides the screen points to the best project: where the
+   file was saved or came from, what earlier answers taught, or the focus picked in the
+   tray. What was open or busy at the moment (families D and S) says what the user was
+   doing, not what the file is for. Alone it gives a guess, never a decision (D64).
 
 Otherwise the file goes to the inbox: **unsure** when the best score is at least
 ``unsure_min_score`` (0.25), else **unattributed**.
@@ -31,9 +35,10 @@ from magnet.attribution.types import (
 )
 from magnet.attribution.windows import WindowResolver
 
-RULE_VERSION = "decision-1"
+RULE_VERSION = "decision-2"
 VERSION = f"magnet-1:{evidence.VERSION}+{scoring.VERSION}+{RULE_VERSION}"
 DECISIVE = 1.0
+SCREEN = frozenset({Family.DIRECT, Family.SESSION})  # what the user was doing
 
 
 def _supporting(c: Candidate, settings: AttributionSettings) -> set[Family]:
@@ -45,12 +50,13 @@ def _decisive(c: Candidate) -> bool:
 
 
 def checks(candidates: tuple[Candidate, ...], settings: AttributionSettings) -> Checks:
-    """The four checks for the best candidate (``candidates`` best first)."""
+    """The five checks for the best candidate (``candidates`` best first)."""
     if not candidates:
         return Checks(strength=False, margin=False, not_ambient_only=True, no_contradiction=True)
     best, others = candidates[0], candidates[1:]
     second = others[0].score if others else 0.0
-    ambient_only = _supporting(best, settings) == {Family.SESSION}
+    supporting = _supporting(best, settings)
+    ambient_only = supporting == {Family.SESSION}
     others_active = any(
         e.family is Family.SESSION and e.strength > 0 for c in others for e in c.evidence
     )
@@ -62,6 +68,7 @@ def checks(candidates: tuple[Candidate, ...], settings: AttributionSettings) -> 
         or (_decisive(best) and not contradiction),
         not_ambient_only=not (ambient_only and others_active),
         no_contradiction=not contradiction,
+        about_the_file=not supporting <= SCREEN,
     )
 
 
@@ -76,7 +83,7 @@ def outcome(
 
 
 class MagnetEngine:
-    """Evidence (M3.7) → scores (M3.8) → four checks (M3.9)."""
+    """Evidence (M3.7) → scores (M3.8) → five checks (M3.9, D64)."""
 
     version = VERSION
 

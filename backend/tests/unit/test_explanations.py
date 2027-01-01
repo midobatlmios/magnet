@@ -13,6 +13,7 @@ from magnet.attribution import (
     AttributionInputs,
     Decision,
     FileActivity,
+    Focus,
     Outcome,
     Project,
 )
@@ -40,7 +41,7 @@ def decide(**kw: object) -> Decision:
     )
 
 
-ASSIGNED = decide(windows=(code(T - 5_000),))
+ASSIGNED = decide(windows=(code(T - 5_000),), focus=Focus(1, T - MIN))
 UNSURE = decide(
     windows=(code(T - 10 * MIN), code(T - 20_000, "x - harbor - Visual Studio Code")),
 )
@@ -50,6 +51,12 @@ NOTHING = decide()
 def test_round_trip_keeps_everything() -> None:
     for d in (ASSIGNED, UNSURE, NOTHING):
         assert from_json(to_json(d)) == d
+
+
+def test_a_decision_stored_before_the_last_check_can_still_be_read() -> None:
+    data = json.loads(to_json(ASSIGNED))
+    del data["checks"]["about_the_file"]
+    assert from_json(json.dumps(data)) == ASSIGNED
 
 
 def test_stored_form_marks_what_counted() -> None:
@@ -94,7 +101,10 @@ def test_sentences_when_unsure_name_the_failed_check_and_the_runner_up() -> None
     assert UNSURE.outcome is Outcome.UNSURE
     lines = explain(UNSURE, NAMES)
     assert lines[0].startswith("Not sure, best guess Harbor")
-    assert "Left to you: another project is too close." in lines
+    assert (
+        "Left to you: another project is too close; only what was open at the time points to it, "
+        "nothing about the file itself." in lines
+    )
     assert lines[-1].startswith("Runner-up: Atlas (")
 
 

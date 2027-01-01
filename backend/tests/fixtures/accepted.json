@@ -1,8 +1,8 @@
 {
-  "engine": "baseline-1",
-  "cases_digest": "dc770bc1b1627311",
-  "correct": 10,
-  "assigned": 18,
-  "ambiguous_assigned": 6,
-  "clear_missed": 3
+  "engine": "magnet-1:evidence-1+families-3+windows-3+scoring-1+decision-2",
+  "cases_digest": "a7c727c06f2d0ee5",
+  "correct": 8,
+  "assigned": 8,
+  "ambiguous_assigned": 0,
+  "clear_missed": 0
 }

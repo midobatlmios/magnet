@@ -20,6 +20,7 @@ from magnet.core.clock import FakeClock
 from magnet.database.models import AttributionRow, FileRow, ReviewRow, ReviewVia
 from magnet.engine import inbox
 from magnet.engine.decisions import LiveAttribution
+from magnet.engine.focus import choose
 from magnet.evaluation.evaluate import evaluate
 from magnet.evaluation.labels import Label, eligible, with_answers
 from magnet.evaluation.live import Live, format_live, measure, sample
@@ -241,9 +242,12 @@ def test_a_replay_of_the_same_files_gives_the_same_numbers(s: Session, d: Demo) 
     ]
     files = []
     for n in range(24):
+        ago = (30 - n) * 3 * HOUR
+        if n % 3 == 0:  # a second clue next to the window (D64)
+            choose(s, a, NOW - ago - MINUTE)
         f = d.file(
             f"thing{n}.pdf",
-            (30 - n) * 3 * HOUR,
+            ago,
             window=windows[n % 3],
             host="harbor.example.com" if n % 4 == 1 else None,
             folder=r"C:\work\atlas\in" if n % 11 == 5 else DOWNLOADS,

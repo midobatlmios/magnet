@@ -22,11 +22,11 @@ import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import PureWindowsPath
-from urllib.parse import urlsplit
 
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
+from magnet.core.addresses import web_address
 from magnet.core.logging import get_logger
 from magnet.database.models import FileEventSource, OriginSource
 from magnet.database.write_queue import WriteQueue
@@ -61,13 +61,8 @@ def _lines(values: Iterable[str | None]) -> str:
 
 
 def _host(url: str | None) -> str | None:
-    if not url:
-        return None
-    text = url.strip()
-    try:
-        host = urlsplit(text if "//" in text else f"https://{text}").hostname
-    except ValueError:
-        return None
+    split = web_address(url)
+    host = split.hostname if split else None
     return host.casefold().removeprefix("www.") if host else None
 
 

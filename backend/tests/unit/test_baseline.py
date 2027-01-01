@@ -94,6 +94,8 @@ def test_on_the_invented_set() -> None:
         "user-away",
         "screen-locked",
         "recording-was-paused",
+        "repository-on-the-screen",
+        "address-not-known",
     }
     assert set(result.not_inbox) == ambiguous
     assert set(result.wrong) == ambiguous | {
@@ -103,8 +105,10 @@ def test_on_the_invented_set() -> None:
     }
     assert set(result.not_auto) == {
         "download-from-project-site",
-        "screenshot-of-project",
+        "file-from-the-repository",
+        "learned-many-times",
+        "project-site-found-later",
         "saved-inside-no-context",
     }
-    assert (result.metrics.precision.hits, result.metrics.precision.total) == (10, 18)
+    assert (result.metrics.precision.hits, result.metrics.precision.total) == (12, 22)
     assert "Wrong project" in format_run("baseline-1", result)

@@ -39,6 +39,7 @@ def to_row(file_id: int, decision: Decision, decided_at: int) -> NewAttribution:
                 "margin": checks.margin,
                 "not_ambient_only": checks.not_ambient_only,
                 "no_contradiction": checks.no_contradiction,
+                "about_the_file": checks.about_the_file,
             },
             separators=(",", ":"),
         ),

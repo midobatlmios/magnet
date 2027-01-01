@@ -30,7 +30,6 @@ import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import PureWindowsPath
-from urllib.parse import urlsplit
 
 from magnet.attribution.types import (
     AttributionInputs,
@@ -42,9 +41,10 @@ from magnet.attribution.types import (
     Project,
 )
 from magnet.attribution.windows import WindowMatch, WindowResolver, WindowRule
+from magnet.core.addresses import web_address
 from magnet.core.observations import AliasKind, ContextEvent, WindowObservation
 
-VERSION = "families-2"
+VERSION = "families-3"
 
 INSIDE_PROJECT = 1.0
 URL_REPOSITORY = 0.85
@@ -131,19 +131,10 @@ class _Address:
 
 
 def _address(url: str | None) -> _Address | None:
-    if not url:
+    split = web_address(url)
+    if split is None or not split.hostname:
         return None
-    text = url.strip()
-    if "//" not in text:
-        text = "https://" + text
-    try:
-        split = urlsplit(text)
-        host = split.hostname
-    except ValueError:
-        return None
-    if not host:
-        return None
-    host = host.casefold().removeprefix("www.")
+    host = split.hostname.casefold().removeprefix("www.")
     return _Address(host, tuple(p for p in _key(split.path).split("/") if p))
 
 

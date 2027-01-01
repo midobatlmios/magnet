@@ -32,6 +32,7 @@ from magnet.database.repositories import files as files_repo
 from magnet.database.write_queue import WriteQueue
 from magnet.engine import commands
 from magnet.engine.decisions import load, store
+from magnet.engine.focus import choose
 from magnet.engine.reattribute import STEP, Summary, in_steps, reattribute
 from magnet.projects import registry
 from magnet.projects.registry import ProjectChange
@@ -49,7 +50,7 @@ def s(engine: Engine) -> Iterator[Session]:
 
 
 def setup(s: Session, window_at: int = T - 10_000) -> tuple[int, int]:
-    """Atlas registered, VS Code on it, a download arriving at T, decided by an old engine."""
+    """Atlas registered and picked in the tray, VS Code on it, a download arriving at T."""
     pid = registry.add(
         s, ProjectChange(name="Atlas", add_paths=[(r"C:\Users\sam\Desktop\atlas-web", None)]), 1
     )
@@ -59,6 +60,7 @@ def setup(s: Session, window_at: int = T - 10_000) -> tuple[int, int]:
             ts=window_at, event=ContextEvent.FOREGROUND, process_name="Code.exe", window_title=TITLE
         )
     )
+    choose(s, pid, T - 5 * MIN)
     s.flush()
     facts = files_repo.FileFacts(path=r"C:\Users\sam\Downloads\data.json", ts=T)
     file_id = files_repo.record_present(s, facts, FileEventType.CREATED, FileEventSource.WATCHER)

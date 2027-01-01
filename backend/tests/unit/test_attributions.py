@@ -9,7 +9,14 @@ from sqlalchemy import Engine, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from magnet.attribution import ArrivingFile, AttributionInputs, Decision, Outcome, Project
+from magnet.attribution import (
+    ArrivingFile,
+    AttributionInputs,
+    Decision,
+    Focus,
+    Outcome,
+    Project,
+)
 from magnet.attribution.decision import MagnetEngine
 from magnet.core.errors import MagnetError
 from magnet.core.observations import ContextEvent, WindowObservation
@@ -63,7 +70,12 @@ def decide(pid: int, *, title: bool = True, as_of: int = T) -> Decision:
             ),
         )
     return MagnetEngine().decide(
-        AttributionInputs(ArrivingFile(r"C:\Downloads\a.pdf", as_of), (atlas,), windows=windows)
+        AttributionInputs(
+            ArrivingFile(r"C:\Downloads\a.pdf", as_of),
+            (atlas,),
+            windows=windows,
+            focus=Focus(pid, as_of - 60_000) if title else None,  # with the window: decided
+        )
     )
 
 

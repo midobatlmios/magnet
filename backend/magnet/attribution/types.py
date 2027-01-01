@@ -248,16 +248,23 @@ def strongest_per_family(items: Iterable[Evidence]) -> dict[Family, Evidence]:
 
 @dataclass(frozen=True, slots=True)
 class Checks:
-    """The four conditions for an automatic decision (spec §5.6)."""
+    """The conditions for an automatic decision (spec §5.6, and the last one: D64)."""
 
     strength: bool
     margin: bool
     not_ambient_only: bool
     no_contradiction: bool
+    about_the_file: bool = True  # decisions stored before D64 do not have it
 
     @property
     def passed(self) -> bool:
-        return self.strength and self.margin and self.not_ambient_only and self.no_contradiction
+        return (
+            self.strength
+            and self.margin
+            and self.not_ambient_only
+            and self.no_contradiction
+            and self.about_the_file
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,7 +274,7 @@ class Decision:
     context_as_of: int
     project_id: int | None = None  # set only when outcome is AUTO
     candidates: tuple[Candidate, ...] = ()  # best first
-    checks: Checks | None = None  # None: the engine does not use the four checks
+    checks: Checks | None = None  # None: the engine does not use the checks
     learned_as_of: int | None = None
 
     def __post_init__(self) -> None:

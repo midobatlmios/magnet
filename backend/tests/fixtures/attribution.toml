@@ -6,6 +6,9 @@
 # expect = "auto"    clear: the engine should assign it to `project`
 #          "inbox"   ambiguous: assigning it is a mistake, even if the guess is right (GATE M3)
 #          "either"  asking is fine, but if the engine assigns it, it has to be `project`
+# A project on the screen alone is "either" since D64: on real files that guess was wrong ten
+# times out of ten, so asking is right there.
+#
 # project            the true project; leave it out when the file belongs to none
 #
 # windows            what was in front, `ago` seconds before the arrival, oldest first
@@ -45,7 +48,7 @@ paths = ['C:\Users\sam\Desktop\thesis']
 name = "vscode-in-front"
 why = "The folder name in the VS Code title belongs to one project only."
 project = "Harbor Booking"
-expect = "auto"
+expect = "either"
 path = 'C:\Users\sam\Desktop\export.csv'
 windows = [
     { ago = 400, app = "Code.exe", title = "server.py - harbor-booking - Visual Studio Code" },
@@ -56,7 +59,7 @@ windows = [
 name = "vscode-accents"
 why = "Same, with accents in the folder name."
 project = "Café Noé"
-expect = "auto"
+expect = "either"
 path = 'C:\Users\sam\Downloads\menu.json'
 windows = [{ ago = 90, app = "Code.exe", title = "index.html - Café Noé - Visual Studio Code" }]
 
@@ -64,7 +67,7 @@ windows = [{ ago = 90, app = "Code.exe", title = "index.html - Café Noé - Visu
 name = "vscode-second-folder"
 why = "The project's second folder counts as much as its main one."
 project = "Atlas"
-expect = "auto"
+expect = "either"
 path = 'C:\Users\sam\Downloads\icons.svg'
 windows = [{ ago = 30, app = "Code.exe", title = "theme.css - atlas-design - Visual Studio Code" }]
 
@@ -72,7 +75,7 @@ windows = [{ ago = 30, app = "Code.exe", title = "theme.css - atlas-design - Vis
 name = "terminal-path"
 why = "The terminal title shows a path inside the project."
 project = "Atlas"
-expect = "auto"
+expect = "either"
 path = 'C:\Users\sam\Desktop\tiles.zip'
 windows = [{ ago = 15, app = "WindowsTerminal.exe", title = 'C:\Users\sam\Desktop\atlas\tools' }]
 
@@ -80,7 +83,7 @@ windows = [{ ago = 15, app = "WindowsTerminal.exe", title = 'C:\Users\sam\Deskto
 name = "explorer-full-path"
 why = "File Explorer shows the full path of a project folder."
 project = "Thesis"
-expect = "auto"
+expect = "either"
 path = 'C:\Users\sam\Desktop\scan.pdf'
 windows = [
     { ago = 12, app = "explorer.exe", title = 'C:\Users\sam\Desktop\thesis\sources - File Explorer' },
@@ -114,7 +117,7 @@ referrer_url = "https://github.com/sam-dev/atlas/releases"
 name = "screenshot-of-project"
 why = "The captured window counts, not the Snipping Tool that is in front afterwards."
 project = "Harbor Booking"
-expect = "auto"
+expect = "either"
 path = 'C:\Users\sam\Pictures\Screenshots\Screenshot 2026-03-02 101500.png'
 windows = [
     { ago = 120, app = "Code.exe", title = "calendar.ts - harbor-booking - Visual Studio Code" },
@@ -151,6 +154,91 @@ project = "Thesis"
 expect = "auto"
 path = 'C:\Users\sam\Desktop\Thesis\sources\article.pdf'
 live = false
+
+[[cases]]
+name = "window-and-focus"
+why = "VS Code shows the project, and the user picked it in the tray."
+project = "Atlas"
+expect = "auto"
+path = 'C:\Users\sam\Downloads\coastline.zip'
+windows = [{ ago = 60, app = "Code.exe", title = "map.ts - atlas - Visual Studio Code" }]
+focus = { project = "Atlas", ago = 1200 }
+
+[[cases]]
+name = "learned-name-and-window"
+why = "Earlier answers for a word of the name, and the project is in front as well."
+project = "Harbor Booking"
+expect = "auto"
+path = 'C:\Users\sam\Downloads\berths-april.csv'
+windows = [{ ago = 40, app = "Code.exe", title = "server.py - harbor-booking - Visual Studio Code" }]
+learned = [{ kind = "token", value = "berths", project = "Harbor Booking", agree = 3 }]
+
+[[cases]]
+name = "learned-many-times"
+why = "Nearly every earlier answer for this site names the project; nothing is in front."
+project = "Café Noé"
+expect = "auto"
+path = 'C:\Users\sam\Downloads\menu-photo.jpg'
+windows = [{ ago = 30, app = "firefox.exe", title = "Album — Mozilla Firefox" }]
+learned = [{ kind = "domain", value = "photos.example", project = "Café Noé", agree = 9, disagree = 1 }]
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "https://photos.example/d/menu.jpg"
+
+[[cases]]
+name = "file-from-the-repository"
+why = "One file, downloaded from the project's repository."
+project = "Atlas"
+expect = "auto"
+path = 'C:\Users\sam\Downloads\legend.json'
+windows = [{ ago = 20, app = "firefox.exe", title = "Mozilla Firefox" }]
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "https://github.com/sam-dev/atlas/raw/main/legend.json"
+
+[[cases]]
+name = "project-site-found-later"
+why = "Found by a rescan: the window says nothing, but the address is the project's own."
+project = "Café Noé"
+expect = "auto"
+path = 'C:\Users\sam\Downloads\opening-hours.pdf'
+live = false
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "https://www.cafenoe.example/files/opening-hours.pdf"
+
+# ------------------------------------------------------------------ ambiguous: only on the screen (D64)
+
+[[cases]]
+name = "random-screenshot-while-coding"
+why = "A screenshot of something else, taken while the project is open in VS Code."
+expect = "inbox"
+path = 'C:\Users\sam\Pictures\Screenshots\Screenshot 2026-03-03 111500.png'
+windows = [
+    { ago = 300, app = "Code.exe", title = "map.py - atlas - Visual Studio Code" },
+    { ago = 8, app = "explorer.exe", title = "Pictures" },
+]
+
+[[cases]]
+name = "repository-on-the-screen"
+why = "The project's repository is open in the browser; the screenshot is for something else."
+expect = "inbox"
+path = 'C:\Users\sam\Pictures\Screenshots\Screenshot 2026-03-03 142200.png'
+windows = [{ ago = 400, app = "firefox.exe", title = "sam-dev/atlas — Mozilla Firefox" }]
+[[cases.origins]]
+source = "screenshot"
+window = { ago = 400, app = "firefox.exe", title = "sam-dev/atlas — Mozilla Firefox" }
+
+[[cases]]
+name = "address-not-known"
+why = "'about:internet' says that the address is not known; it is not a site called 'about'."
+expect = "inbox"
+path = 'C:\Users\sam\Downloads\numbers.csv'
+windows = [{ ago = 15, app = "explorer.exe", title = "atlas" }]
+learned = [{ kind = "domain", value = "about", project = "Atlas", agree = 10, disagree = 2 }]
+[[cases.origins]]
+source = "zone_identifier"
+host_url = "about:internet"
 
 # ------------------------------------------------------------------ ambiguous: two projects
 
