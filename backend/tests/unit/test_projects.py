@@ -212,7 +212,8 @@ def test_the_cli_waits_as_long_as_the_engine_makes_progress(
             time.sleep(0.2)
             os.utime(claimed)
         if answer:
-            claimed.with_suffix(".answer").write_text('{"id": 7}', "utf-8")
+            claimed.with_suffix(".tmp").write_text('{"id": 7}', "utf-8")
+            claimed.with_suffix(".tmp").replace(claimed.with_suffix(".answer"))  # as the engine
             claimed.unlink()
 
     def ask(steps: int, *, answer: bool) -> int:

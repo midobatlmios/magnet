@@ -229,8 +229,13 @@ def test_exit_codes(left: list[int], monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_who_starts_what(monkeypatch: pytest.MonkeyPatch) -> None:
     did: list[str] = []
-    monkeypatch.setattr(Launcher, "run", lambda _self: did.append("launcher") or 0)
-    monkeypatch.setattr(cli, "main", lambda: did.append("command") or 1)
+
+    def start(what: str, code: int) -> int:
+        did.append(what)
+        return code
+
+    monkeypatch.setattr(Launcher, "run", lambda _self: start("launcher", 0))
+    monkeypatch.setattr(cli, "main", lambda: start("command", 1))
     monkeypatch.setattr(sys, "argv", ["magnet", "run"])
     assert launch.main() == 1  # in a console: the error is shown, nothing is retried
     monkeypatch.setattr(launch, "_windowless", lambda: True)

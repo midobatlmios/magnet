@@ -237,5 +237,79 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 
 ---
 
+## M7 — Search by the words inside files (new, after V1)
+
+**Status: OK by the user on 2027-01-01 (D65). M7.1 to M7.3 are done; Magnet reads no text yet.** It changes spec §16 ("no reading file contents") for search only. GATE M3 stays open beside it and does not depend on it.
+
+Why (test of 2027-01-01): 18 of 22 project answers and 106 of 153 "no project" answers have readable text, which cannot be searched today. As a clue for the project, text was too weak, so it does not decide.
+
+### Privacy rules (each one needs a test before GATE M7)
+
+- **P1 Off by default.** The user turns it on for each folder, on the Settings page. No folder is chosen in advance. A subfolder can be left out.
+- **P2 Exclusions win.** Excluded files and folders are never opened, also inside a folder that is on. While recording is paused, no text is read.
+- **P3 Only known kinds:** PDF, Word, Excel, PowerPoint, plain text and pictures. Never programs, archives, keys, password stores or `.env` files. Files that are only in the cloud are not downloaded.
+- **P4 Stays on this PC.** No network. Recognition uses what is built into Windows.
+- **P5 A file of its own:** `text.db` in the data folder, never in `magnet.db`. It is in no backup and no evaluation snapshot. It can always be made again from the files.
+- **P6 Deleting is real and immediate.** Turning a folder off, excluding it, or "delete all text" removes the text and overwrites it. Both kinds of "delete history" remove all text too.
+- **P7 Gone with the file.** When a file changes, its old text goes at once. When a file is missing, its text goes after 30 days.
+- **P8 For search only.** Text is never used to decide, guess or learn a project. An import contract enforces it. Changing this needs a new test and the user's OK.
+- **P9 Never in logs,** errors, `magnet status` or file names. Only counts.
+- **P10 Visible.** Settings shows which folders are on, how many files have text and how much space it takes. The file's page shows the stored text, with a button to delete it and not read that file again.
+- **P11 Read-only and out of the way.** The rules of D57 and D63 apply: no user file is changed or kept open, background priority, not while the PC is busy.
+- **P12 Said openly in Settings:** a screenshot can show a password or a bank detail, and Magnet cannot reliably tell. `text.db` is not encrypted; like `magnet.db` it is protected by the Windows account.
+
+### Tasks
+
+- [x] **M7.1 Try the risky parts** → D66 — throwaway scripts, with Smart App Control on: Windows text recognition from the *installed* Python (a package with unsigned compiled files may be blocked; the signed `powershell.exe` as a helper worked in the test), PDF text with a pure Python package, pages of scanned PDFs as pictures.
+  Done when: one way is chosen for each and written down as a decision, with time and memory per file.
+- [x] **M7.2 Permission** → `text/permission.py`, D67 — which folders are on, and one function that says whether a file may be read (P1–P3).
+  Done when: a table of cases passes (off, on, subfolder out, excluded, paused, cloud only, `.env`), and a moved file follows the rules of its new folder.
+- [x] **M7.3 `text.db`** → `text/store.py`, D68 — its own schema, full-text index, limit per file, deleting (P5–P7).
+  Done when: after each way of deleting, the words are in no file of the data folder, backups included (byte search, as for titles in D39), also when a folder is excluded or turned off; a lost or damaged `text.db` is made again and recording goes on.
+- [ ] **M7.4 Text from documents** — PDF, Office and plain text, with limits on size, pages and time. `pypdf`, in a process that can be stopped (D66). Arabic text is left out, not stored scrambled.
+  Done when: fixtures in French and English are right, and damaged, encrypted and "zip bomb" files are refused without stopping Magnet.
+- [ ] **M7.5 Text from pictures** — screenshots, photos and scanned PDFs; French and English. The PowerShell helper of D66; 0.2 to 0.9 s of CPU per picture, so it needs its own budget in M7.6.
+  Done when: fixtures pass, a picture over 10,000 pixels is read, and a helper that hangs is stopped and the file is tried again later.
+- [ ] **M7.6 Background job** — newest files first, in small steps as `engine/hashes.py`. Ask `refusal` again after reading, before the text is stored. When a change of a file is recorded, drop its text at once (P7; the sweep alone takes up to 10 minutes).
+  Done when: CPU stays under 2 % of one core on average (D18), no user file changes (test of M6.9), and the status shows done, waiting and failed.
+- [ ] **M7.7 Search uses it** — in `magnet search` and the search page; a result says "found in the text" with a short piece around the words. Names come before text. A text whose file has another size or time by now is not shown.
+  Done when: old searches give the same results with the feature off, and a search takes under 200 ms with 100,000 files, 20,000 of them with text.
+- [ ] **M7.8 Settings and file page** — turn on and off, counts, delete, see the text (P10, P12). Sweep at once after turning a folder off; "delete all text" turns all folders off (D68); the page on deleting the history says so. Decide what `magnet db restore` does: the old copy can have a folder on that is off now.
+  Done when: usable by keyboard alone; text in the page is escaped (a file with HTML in it does nothing).
+- [ ] **M7.9 P8 and P9 locked in** — import contract, and a test that looks for a secret word in all logs.
+  Done when: the accuracy guard gives exactly the same decisions with text on and off.
+- [ ] **🚪 GATE M7** — all of P1–P12 have a passing test; on the real PC the user finds 8 of 10 files by words inside them (files picked by the user); CPU within the target over 3 days; the user signs off.
+
+---
+
+## M8 — Quick search box (new, after V1)
+
+**Status: plan, waiting for the user's OK. Nothing is built.** Works without M7 (names, titles, sites, apps) and finds text too once M7 is on.
+
+### Privacy rules
+
+- **Q1 One shortcut, no key logging.** Windows tells Magnet only about the chosen shortcut (`RegisterHotKey`). No keyboard hook.
+- **Q2 Nothing typed is kept.** Searches are not stored, logged or used for learning. The box is empty each time.
+- **Q3 The box is invisible to the recording.** It is no window in front: it changes no session, no focus and no project guess.
+- **Q4 It opens nothing by itself.** Only Enter or a click opens a file. Programs are shown in their folder, not started.
+- **Q5 Hidden from screen sharing** where Windows allows it, because results show file names.
+- **Q6 It can be turned off,** and nothing shows while the PC is locked.
+
+### Tasks
+
+- [ ] **M8.1 Try window and shortcut** — a small native window (first try: tkinter, which comes with Python) from the *installed* Magnet, with Smart App Control on.
+  Done when: it opens over other apps with the cursor in the box, in under 200 ms, on screens with different scaling; the choice is a decision.
+- [ ] **M8.2 The shortcut** — first idea `Ctrl+Shift+Space`, can be changed. Not `Ctrl+Alt+…`: on French keyboards that is AltGr.
+  Done when: a shortcut that another app has taken is reported in Settings, and it is free again after Magnet stops.
+- [ ] **M8.3 Box and results** — the same search as the page (`search/query.py`), while typing; name, project, folder and date; arrow keys, Enter opens, `Ctrl+Enter` shows the folder, Esc closes.
+  Done when: results follow typing within 200 ms, an old answer never replaces a newer one, and a missing file says so.
+- [ ] **M8.4 Invisible and private** (Q2, Q3, Q5, Q6).
+  Done when: a file that arrives while the box is open gets the same guess as without it, and a typed word is in no log and no database.
+- [ ] **M8.5 Settings and failure** — on/off, shortcut; if the box fails, recording goes on, as with the tray (D50).
+  Done when: the box is made to crash in a test and the engine keeps recording.
+- [ ] **🚪 GATE M8** — Q1–Q6 tested; the user uses it for a week and signs off.
+
+---
+
 ## After M6
 - [ ] Live use until 200 automatic decisions reviewed; confirm ≥ 85% precision with 95% CI lower bound ≥ 80% (spec §11.2).

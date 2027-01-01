@@ -56,6 +56,7 @@ OWN = {
     "install.py": r"/programs[^/]*/magnet(\.new|\.old)?(/.*)?|/magnet\.lnk"
     r"|/(release|status)\.json|/nul",
     "launch.py": r"/(startup|crash)\.log",
+    "text/store.py": r"/text\.db(-journal)?",
     "privacy/pause.py": r"/pause\.json(\.\d+\.\d+\.tmp)?",
 }
 _LOG = re.compile(r"/logs/magnet\.log(\.\d+)?$")  # written by whoever logs a line

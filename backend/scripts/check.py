@@ -10,7 +10,7 @@ Every tool runs as ``python -m …`` because Smart App Control blocks the unsign
 ``.venv\\Scripts\\*.exe`` launchers on the dev machine (architecture.md D13).
 
 Coverage rule (spec §17): at least 80% in attribution/, files/ and database/,
-plus privacy/ (a privacy bug leaks data).
+plus privacy/ and text/ (a privacy bug leaks data).
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ COVERAGE_PACKAGES = [
     "magnet/files/*",
     "magnet/database/*",
     "magnet/privacy/*",  # not in spec §17, but a privacy bug leaks data
+    "magnet/text/*",  # the same
 ]
 
 LINT_IMPORTS = (
@@ -55,7 +56,7 @@ def steps(fast: bool, no_windows: bool) -> list[tuple[str, list[str]]]:
     if not fast:
         result.append(
             (
-                f"coverage >= {COVERAGE_MIN}% (attribution, files, database, privacy)",
+                f"coverage >= {COVERAGE_MIN}% (attribution, files, database, privacy, text)",
                 [
                     PY,
                     "-m",

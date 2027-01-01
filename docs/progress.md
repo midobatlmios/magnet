@@ -4,9 +4,52 @@ One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
 **Current position:** M0, M1, M2, M4, M5 and M6 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1–M6.3 and M6.5–M6.9 done
-**Next up:** the user checks the automatic decisions on the Accuracy page, then measure again for **GATE M3**. M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
+**Next up:** M7.4 (M7.1 to M7.3 done; M8 is planned, not yet OK). Beside it: normal use with the rule of D64 and inbox answers, then measure again for **GATE M3**. M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
 
 ---
+
+### 2027-01-01 — M7.3 `text.db`: a file of its own for text, and deleting that leaves nothing
+- Built: `text/store.py` (D68): keeping, finding and deleting the text of files, and `sweep`, which takes out what may not be kept any more. The engine sweeps at the start, every 10 minutes and right after a new exclusion. **Nothing puts text in yet**, so there is no `text.db` on the PC.
+- **Deleting the history, either kind, now also deletes all text and turns all text folders off;** otherwise the text would be back in minutes.
+- **After each way of deleting** (history, everything, folder excluded, folder off, file changed, left by a crash) the word is in no file of the data folder, backups included: byte search in the running engine. Only SQLite's `-shm` file is left out, which holds page numbers and is locked at times. Missing for 30 days: tested with the store alone.
+- A damaged, emptied or foreign `text.db` is made again, and recording goes on.
+- **Found by measuring** (4,000 texts): erasing half of them word by word would have taken minutes, now 4 s; and the sweep checked every path against all rules each time, now it remembers the answers (0.8 s → 0.3 s of CPU) and runs every 10 minutes, not every minute.
+- Files changed: backend/magnet/text/{store,permission}.py, backend/magnet/engine/engine.py, backend/tests/guard.py, backend/tests/unit/{test_text_store,test_text_permission}.py, backend/tests/integration/test_text_deletion.py (new), docs/*
+- Tests: 1,777 in all (26 new), in seven parts side by side: **1,776 passed, 1 failed**, a new one that wanted to read the locked `-shm` file. Test corrected; its file passed 4 times of 4. The full run was not repeated after that. ruff, mypy and the import contract clean, coverage 95 % (`store.py` 98 %).
+- Gate status: GATE M7 open.
+- Known limits: when a file changes, its old text can stay for up to 10 minutes until M7.6 drops it at once. `magnet db restore` can bring back a folder that was turned off since (to be decided in M7.8). Zeros do not reach old copies an SSD keeps by itself.
+- Next: M7.4, text from documents.
+
+### 2027-01-01 — M7.2 Permission: which files Magnet may read the text of
+- Built: `text/permission.py` (D67). The user's folders are kept in `settings`, all off at first; `TextAccess.refusal` says for one file why it must not be read, or that it may. Nothing calls it yet: **Magnet reads no text, and there is no switch in the page** (M7.8).
+- The stored list, the exclusions, a pause and the disk are all on the side of "no" when something is unclear.
+- Files changed: backend/magnet/text/ (new), backend/tests/unit/test_text_permission.py (new), backend/tests/unit/{test_projects,test_launch}.py, backend/tests/integration/test_kill.py, backend/pyproject.toml (`attribution` may not import `magnet.text`), backend/scripts/check.py (coverage limit also for `text/`), docs/*
+- Tests: 1,751 in all (52 new), run in five parts side by side: **1,750 passed, 1 failed**, `test_the_cli_waits_as_long_as_the_engine_makes_progress`. Its pretend engine wrote the answer straight into the file, so the reader could find it empty. The real engine swaps a finished file in. Test corrected; its file and the new tests pass (69). **Full run repeated after all corrections: 1,751 of 1,751 passed.**
+- ruff, mypy and the import contract clean, coverage 95 % (`permission.py` 99 %). mypy had 3 older errors in `test_launch.py` and `test_kill.py`; corrected without changing what the tests check, and the tests concerned pass.
+- Gate status: GATE M7 open.
+- Known limits: a list of passwords with an ordinary name is not recognised. The first bytes of a file are not compared with its ending here; M7.4 and M7.5 must do that when they read it.
+- Next: M7.3, `text.db`.
+
+### 2027-01-01 — M7.1 Ways to read text, tried from the installed Magnet
+- **The user's OK** to read text inside files for search: D65. Choices: D66.
+- **Pictures and scanned PDFs work** with Smart App Control on, without a new package: Windows' recognition through the signed PowerShell. 52 to 55 of 55 French words and 46 or 47 of 47 English words in made pictures with known text. Damaged and too large files are refused and the helper goes on; a helper that hangs was stopped after the 3 s set for it, and a new one worked.
+- **PDF text works** with `pypdf` 7.4.2 (downloaded with the user's OK to a temporary folder, checksum compared): 27 of 28 real PDFs have at least 98 % of the words `pdftotext` finds.
+- Files changed: docs/architecture.md, docs/roadmap.md, docs/progress.md. Throwaway scripts only; no code and no dependency added, the installed Magnet was not changed or stopped.
+- Tests run: the trials above; not the test suite (no code changed).
+- Gate status: GATE M7 open.
+- Known limits: **no Arabic**, neither in PDFs nor in pictures. The "phone photo" was a made one (turned 2°, blurred), not a real photo. Windows PowerShell must allow scripts for this one call; it does on this PC.
+- Next: M7.2, permission per folder.
+
+### 2027-01-01 — Test: does the text inside files help? And a plan for M7 and M8 (nothing built)
+- **Test with the user's OK**, on the snapshot `20270101-110229` and the answered files still on the disk: 22 separate project answers, 153 "no project". Throwaway scripts; the extracted text was deleted afterwards and nothing was saved in Magnet.
+- **For search, promising:** 18 of 22 and 106 of 153 have readable text (at least 5 words). Windows' own recognition read all 258 pictures in about 50 s with 4 processes. Real searches were not measured.
+- **For the project, too weak:** project name in the text: 5 right, 0 wrong, 7 false alarms. Magnet's first guess and the name together: 3 right, 1 false alarm. First guess and any text clue: 6 right, 7 false alarms. The user's own name was first counted as a sign of Portfolio and taken out after seeing the false alarms, so these numbers are slightly flattering.
+- **Planned:** M7 (search by the words inside files, off by default, rules P1–P12) and M8 (quick search box, rules Q1–Q6) in `docs/roadmap.md`. M7 changes spec §16 and becomes D65 with the user's OK.
+- Files changed: docs/roadmap.md, docs/progress.md
+- Tests run: none (no code changed).
+- Gate status: GATE M3 open, not helped by text.
+- Known limits: 3 scanned PDFs could not be read; the project folders were not opened, so words from their files were not tried.
+- Next: the user's OK, then M7.1 or M8.1.
 
 ### 2027-01-01 — The screen alone no longer decides; "about:internet" is no address (D64)
 - **The user checked 10 automatic decisions: 0 right, 10 wrong** (all "no project"). Causes: in 8 one window decided (project open in VS Code, or its repository in Firefox); in 2 Explorer plus a learned site "about", which was `about:internet`, the note for "address not known". That one was already visible in the numbers of 2026-12-24 and was overlooked.
@@ -16,8 +59,9 @@ Never claim a feature works without a test that shows it.
 - Files changed: backend/magnet/attribution/{decision,explanations,families,types}.py, backend/magnet/core/addresses.py (new), backend/magnet/{engine/decisions,search/index}.py, backend/tests/fixtures/*, backend/tests/unit/* (9 files), docs/*
 - Tests: **1,699 in all, 1,698 passed** (17 new), 1 left out because the screen was locked (real window hooks; not touched by this change). ruff, mypy and import contract clean, coverage 95 %.
 - Gate status: **GATE M3 open**; precision has no data now, because nothing outside project folders is decided automatically on these answers.
-- Known limits: 141 files still have "about" as a site in the search index (new ones do not). A lesson with a narrow lead (10 answers for, 9 against) still counts as a weak clue. Not installed yet.
-- Next: install; then give Magnet more clues about the files themselves.
+- Known limits: 141 files still have "about" as a site in the search index (new ones do not). A lesson with a narrow lead (10 answers for, 9 against) still counts as a weak clue.
+- Installed 2027-01-01 11:27: clean stop, running again after 17 s, 17,991 files before and after, database check ok, nothing blocked by Smart App Control.
+- Next: normal use and inbox answers; then give Magnet more clues about the files themselves (GATE M3).
 
 ### 2026-12-31 — A week on the real PC: stops and starts with Windows (nothing changed in the code)
 - Compared Magnet's log with the Windows log from 2026-12-24 17:40 to 2026-12-31 08:46.

@@ -116,7 +116,7 @@ source_modules = ["magnet.attribution"]
 forbidden_modules = [
     "magnet.api", "magnet.collectors", "magnet.core.clock", "magnet.core.config",
     "magnet.database", "magnet.desktop", "magnet.engine", "magnet.evaluation", "magnet.files",
-    "magnet.origin", "magnet.privacy", "magnet.projects", "magnet.search", "magnet.sessions",
+    "magnet.origin", "magnet.privacy", "magnet.projects", "magnet.search", "magnet.sessions", "magnet.text",
     "sqlalchemy", "sqlite3", "ctypes", "msvcrt", "winreg", "win32api",
     "os", "io", "shutil", "subprocess", "socket", "time", "datetime", "random", "secrets",
 ]

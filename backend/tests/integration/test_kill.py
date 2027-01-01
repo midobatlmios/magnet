@@ -225,7 +225,7 @@ def test_killed_while_going_back_to_a_backup(
         real(source, to)
 
     monkeypatch.setattr(backups, "when_free", step)
-    monkeypatch.setattr(backups.shutil, "copyfile", half)
+    monkeypatch.setattr(shutil, "copyfile", half)  # the module that backups uses too
     backups.restore(db, folder, backups.Backup(copy.day, folder / copy.path.name), NOW)
     monkeypatch.undo()
     image()

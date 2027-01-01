@@ -85,6 +85,8 @@ from magnet.privacy.redaction import PrivacyFilter
 from magnet.privacy.retention import RETENTION_INTERVAL_S, RetentionJob
 from magnet.search.index import INDEX_INTERVAL_S, SearchIndexJob
 from magnet.sessions.manager import SESSIONS_INTERVAL_S, SessionJob
+from magnet.text.permission import TextAccess, folders, turn_all_off
+from magnet.text.store import TextStore, sweep
 
 log = get_logger(__name__)
 T = TypeVar("T")
@@ -98,6 +100,7 @@ FIRST_LOOK_GRACE_MS = 60_000  # the watcher reports a move some seconds late (D6
 # Once a second: notices `magnet pause` promptly (a 5 s tick missed short pauses'
 # markers in M1.21 tests); it only reads one tiny file, so the cost is negligible.
 HOUSEKEEPING_S = 1.0
+TEXT_INTERVAL_S = 600.0  # looking at 20,000 texts takes 1.4 s of CPU
 
 
 def _folders(s: Settings) -> tuple[object, object]:
@@ -148,6 +151,8 @@ class EngineParts:
     hashes: HashJob | None = None
     moved: MoveMatcher | None = None
     safety: SafetyJob | None = None
+    text: TextStore | None = None
+    text_access: TextAccess | None = None
     # What runs beside the engine (the web page, the tray): name → its health now.
     companions: dict[str, Callable[[], dict[str, Any]]] = field(default_factory=dict)
 
@@ -213,8 +218,11 @@ class MagnetEngine:
             with Session(p.db) as session:
                 exclusions = load_exclusion_set(session)
                 last_run = engine_state.last_run_ms(session)
+                text_folders = folders(session)
             p.privacy = PrivacyFilter(exclusions)
             p.pause = PauseControl(s.data_dir, self.clock)
+            p.text = TextStore(s.data_dir)
+            p.text_access = TextAccess(p.privacy, p.pause, text_folders)
             p.history = ForegroundHistory()
             p.sink = ContextSink(p.queue, p.privacy, p.pause, self.clock, on_stored=p.history.add)
             p.attribution = LiveAttribution(
@@ -233,6 +241,11 @@ class MagnetEngine:
             )
             p.threads.append(
                 PeriodicThread(self._heartbeat, HEARTBEAT_S, name="magnet-heartbeat").start()
+            )
+            p.threads.append(
+                PeriodicThread(
+                    self._sweep_text, TEXT_INTERVAL_S, name="magnet-text", run_immediately=True
+                ).start()
             )
             p.retention = RetentionJob(p.queue, self.clock, s.title_retention_days, db=p.db)
             p.threads.append(
@@ -568,6 +581,19 @@ class MagnetEngine:
             raise MagnetError("Magnet is not running")
         with Session(p.db) as session:
             p.privacy.update(load_exclusion_set(session))
+        try:
+            self._sweep_text()
+        except MagnetError:  # the exclusion counts all the same
+            log.error("excluded text is not removed yet; tried again soon")
+
+    def _sweep_text(self) -> None:
+        """Remove text that Magnet may not keep any more (D68)."""
+        p = self.parts
+        if p.db is None or p.text is None or p.text_access is None:
+            return
+        with Session(p.db) as session:
+            p.text_access.update(folders(session))
+            sweep(session, p.text, p.text_access.allowed, self.clock.now_ms())
 
     def forget(self, *, everything: bool) -> None:
         """Delete the recorded activity, or everything (D49), also from the backups (D59)."""
@@ -599,6 +625,12 @@ class MagnetEngine:
             self.write(
                 lambda s: engine_state.record_forgetting(s, everything=everything, now_ms=now)
             )
+        # The folders are turned off too: otherwise the text would be back in minutes.
+        self.write(turn_all_off)
+        if self.parts.text_access is not None:
+            self.parts.text_access.update(())
+        if self.parts.text is not None:
+            self.parts.text.clear()
         forget(self.write, everything=everything)
         self.write(engine_state.record_forgotten)
 
