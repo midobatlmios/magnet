@@ -20,6 +20,7 @@ dependencies = [
     "jinja2>=3.1",              # M5.1 page templates, with escaping (spec §8)
     "pystray>=0.19.5,<0.20",    # M5.8 tray icon (spec §8.7); pinned: icon.py uses its internals
     "pillow>=11",               # M5.8 draws the tray icon (spec §12)
+    "pypdf>=7.4.2,<8",          # M7.4 text in PDFs, pure Python (D66)
 ]
 
 [project.scripts]

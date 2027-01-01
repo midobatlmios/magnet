@@ -4,9 +4,22 @@ One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
 **Current position:** M0, M1, M2, M4, M5 and M6 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1–M6.3 and M6.5–M6.9 done
-**Next up:** M7.4 (M7.1 to M7.3 done; M8 is planned, not yet OK). Beside it: normal use with the rule of D64 and inbox answers, then measure again for **GATE M3**. M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
+**Next up:** M7.5 (M7.1 to M7.4 done; M8 is planned, not yet OK). Beside it: normal use with the rule of D64 and inbox answers, then measure again for **GATE M3**. M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
 
 ---
+
+### 2027-01-01 — M7.4 Text from documents, in a process that can be stopped
+- Built (D69): `DocumentReader` gives the text of a PDF, a Word, Excel or PowerPoint file (since 2007) or a plain text file. Magnet reads the bytes; another process works out the text, with 30 s and 768 MB at most. **Nothing calls it yet** (M7.6).
+- New dependency `pypdf` 7.4.2, pure Python, downloaded with the user's OK. Office files need only the standard library.
+- **Good files:** French and English in all kinds, five encodings of plain text. The spec of this project: all 7,416 words the same as with another way of reading the file.
+- **Bad files refused, and the next file is read:** damaged, cut off, with a password, a zip bomb (250 MB), an XML bomb, a program called .txt. Also tested: a process that hangs, ends, does not start, or wants too much memory.
+- **Found on the way:** `pypdf` puts numbers directly against Arabic words, so leaving out whole words would have lost amounts and dates; now only the Arabic letters go.
+- A trial release (temporary folder, deleted again) has `pypdf`, passes its own check and reads the spec.
+- Files changed: backend/magnet/text/{documents,pdf,worker,reader}.py (new), backend/magnet/text/store.py, backend/magnet/install.py, backend/pyproject.toml, backend/tests/{documents.py (new),guard.py}, backend/tests/unit/{test_text_documents (new),test_text_store}.py, backend/tests/windows/test_document_reader.py (new), docs/*
+- Tests: 1,818 (41 new), all passed, in seven parts side by side. ruff, mypy and the import contract clean, coverage 95 %. `worker.py` shows 43 %, because most of it runs in the other process, where nothing is counted.
+- Gate status: GATE M7 open.
+- Known limits: PDFs with AES encryption are refused even when everybody can open them (it needs a compiled package). Old .doc, .xls and .ppt are not read. Dates in Excel are only numbers. Tested with small files made by hand and one real document; real PDFs come with GATE M7.
+- Next: M7.5, text from pictures.
 
 ### 2027-01-01 — M7.3 `text.db`: a file of its own for text, and deleting that leaves nothing
 - Built: `text/store.py` (D68): keeping, finding and deleting the text of files, and `sweep`, which takes out what may not be kept any more. The engine sweeps at the start, every 10 minutes and right after a new exclusion. **Nothing puts text in yet**, so there is no `text.db` on the PC.

@@ -196,7 +196,8 @@ def _check() -> int:
     import magnet.app
     import magnet.cli
     import magnet.desktop.icon
-    import magnet.engine.engine  # noqa: F401
+    import magnet.engine.engine
+    import magnet.text.worker  # noqa: F401 - a process of its own needs it (M7.4)
 
     return 0
 

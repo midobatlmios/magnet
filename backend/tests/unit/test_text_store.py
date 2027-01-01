@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 from magnet.core.errors import DatabaseError
 from magnet.database.models import FileRow, FileStatus
 from magnet.text import store as module
-from magnet.text.store import KEEP_MISSING_MS, MAX_CHARS, FileText, TextStore, sweep
+from magnet.text.documents import MAX_CHARS
+from magnet.text.store import KEEP_MISSING_MS, FileText, TextStore, sweep
 
 NOW = 1_800_000_000_000
 # Not in any other word, so that the index cannot shorten it.

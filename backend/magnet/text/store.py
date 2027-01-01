@@ -37,12 +37,12 @@ from magnet.core.errors import DatabaseError
 from magnet.core.files import when_free
 from magnet.core.logging import get_logger
 from magnet.database.models import FileRow, FileStatus
+from magnet.text.documents import MAX_CHARS
 
 log = get_logger(__name__)
 
 FILE_NAME = "text.db"
 VERSION = 1  # another one: thrown away and made again
-MAX_CHARS = 200_000  # per file, about 60 full pages
 KEEP_MISSING_MS = 30 * 86_400_000  # P7
 BUSY_TIMEOUT_S = 5.0
 _BATCH = 500
