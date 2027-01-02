@@ -248,7 +248,7 @@ Why (test of 2027-01-01): 18 of 22 project answers and 106 of 153 "no project" a
 - **P1 Off by default.** The user turns it on for each folder, on the Settings page. No folder is chosen in advance. A subfolder can be left out.
 - **P2 Exclusions win.** Excluded files and folders are never opened, also inside a folder that is on. While recording is paused, no text is read.
 - **P3 Only known kinds:** PDF, Word, Excel, PowerPoint, plain text and pictures. Never programs, archives, keys, password stores or `.env` files. Files that are only in the cloud are not downloaded.
-- **P4 Stays on this PC.** No network. Recognition uses what is built into Windows.
+- **P4 Stays on this PC.** No network (`test_web_server.py`, and `test_text_no_network.py` for the helpers). Recognition uses what is built into Windows.
 - **P5 A file of its own:** `text.db` in the data folder, never in `magnet.db`. It is in no backup and no evaluation snapshot. It can always be made again from the files.
 - **P6 Deleting is real and immediate.** Turning a folder off, excluding it, or "delete all text" removes the text and overwrites it. Both kinds of "delete history" remove all text too.
 - **P7 Gone with the file.** When a file changes, its old text goes at once. When a file is missing, its text goes after 30 days.

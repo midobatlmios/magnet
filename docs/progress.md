@@ -4,9 +4,19 @@ One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
 **Current position:** M0, M1, M2, M4, M5 and M6 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1–M6.3 and M6.5–M6.9 done
-**Next up:** GATE M7 (M7.1 to M7.9 done; P4, "no network", is not tested yet for the two helper processes that read text; M8 is planned, not yet OK). Beside it: normal use with the rule of D64 and inbox answers, then measure again for **GATE M3**. M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
+**Next up:** GATE M7 (M7.1 to M7.9 done; the tests are there, the rest needs the user; M8 is planned, not yet OK). Beside it: normal use with the rule of D64 and inbox answers, then measure again for **GATE M3**. M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
 
 ---
+
+### 2027-01-02 — P4 tested: the processes that read text use no network
+- Built: `tests/windows/test_text_no_network.py`, for both helpers. They read documents, pictures and broken files that invite them to visit an address on this PC. Nobody came; neither helper made a socket or looked up a name, and neither started another program. No code of Magnet changed. **Every folder is still off.**
+- Windows is asked which libraries each helper has loaded: `mswsock.dll` comes with the first socket or name looked up. The test also shows that this is so for both programs.
+- The test was tried: network use and a started program, added on purpose to the helpers, were noticed (four of four).
+- Files changed: backend/tests/windows/test_text_no_network.py (new), docs/*
+- Tests: 5 new, 1,927 in all. Run: the new ones (also three times at once), all Windows tests, the web server and the secret-word test: 58 passed. The full run was not repeated. ruff, mypy and both import contracts clean.
+- Gate status: GATE M7 open.
+- Known limits: a path to another PC (`\\server\file`) is opened by Windows itself and would not be seen this way; the helpers get bytes and never a path. Tested with Python and Windows of this PC.
+- Next: GATE M7, with the user: install, 8 of 10 files, 3 days of CPU.
 
 ### 2027-01-02 — M7.9 P8 and P9 locked in
 - Built (D74): tests that the text in files never decides a project (P8) and is never in a log, an error, the status or a file name (P9). **Every folder is still off.**
@@ -17,7 +27,7 @@ Never claim a feature works without a test that shows it.
 - The tests were tried: eight deliberate mistakes (an import, text as evidence, words in the log and in the status, and others) were each noticed.
 - Files changed: backend/pyproject.toml, backend/magnet/core/logging.py, backend/magnet/collectors/periodic.py, backend/magnet/text/finding.py, backend/tests/unit/test_text_search_only.py and backend/tests/integration/test_text_in_no_log.py (new), backend/tests/unit/{test_text_finding,test_window_poll}.py, docs/*
 - Tests: 1,922 (9 new). In the full run 1,921 passed and the new secret-word test failed: on a busy PC it waited for something that only happens every ten minutes. The test was corrected and then passed six times, three at once; the rest was not run again, and no code of Magnet changed after the full run. ruff, mypy and both import contracts clean, coverage 95 %.
-- Gate status: GATE M7 open. **P4 (no network) is tested for Magnet itself (`test_web_server.py`), not yet for the two helper processes that read text;** the gate asks for a test of each rule.
+- Gate status: GATE M7 open. **P4 (no network) is tested for Magnet itself (`test_web_server.py`), not yet for the two helper processes that read text;** the gate asks for a test of each rule. Added the same day, see above.
 - Known limits: the status says less about a failed background task than before ("RuntimeError" without its words); the log has the place in the code. The five excepted imports are checked by the list of modules, not by the contract.
 - Next: GATE M7, with the user.
 
