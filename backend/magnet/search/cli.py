@@ -22,6 +22,7 @@ from magnet.database.engine import read_only_url
 from magnet.database.models import AttributionOutcome, FileStatus
 from magnet.search.meaning import meaning
 from magnet.search.query import FoundFile, SearchResult, search
+from magnet.text.store import FILE_NAME
 
 NO_DATABASE = "No database yet: start the engine first (magnet run)."
 LIMIT = 10
@@ -43,7 +44,7 @@ Words in quotes next to other words are searched as they are."""
 def add_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p = commands.add_parser(
         "search",
-        help="find files by name, type, date, project, app or website",
+        help="find files by name, type, date, project, app, website or the text in them",
         epilog=EXAMPLES,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -106,6 +107,7 @@ def run(
             statuses=[STATUSES[args.status]] if args.status else (),
             outcomes=[AttributionOutcome(args.outcome)] if args.outcome else (),
             limit=args.limit,
+            text_db=settings.data_dir / FILE_NAME,
         )
     plain_output(out)
     _print_reading(result, args, out)
@@ -129,7 +131,12 @@ def _print_reading(result: SearchResult, args: argparse.Namespace, out: TextIO) 
     rows += [
         (f"--{o}", f"{o}: {getattr(args, o)}") for o in ("status", "outcome") if getattr(args, o)
     ]
-    rows += [(word, "text in the name, window title or website") for word in query.words]
+    places = (
+        "name, window title, website or file"
+        if result.with_text
+        else ("name, window title or website")
+    )
+    rows += [(word, f"text in the {places}") for word in query.words]
     if not rows:
         print("Nothing to look for: these are the newest files.", file=out)
         return
@@ -145,13 +152,22 @@ def _print_reading(result: SearchResult, args: argparse.Namespace, out: TextIO) 
 
 def _print_files(result: SearchResult, out: TextIO) -> None:
     print(file=out)
+    if result.text_busy:
+        print("The text inside files could not be searched just now. Try again soon.\n", file=out)
     if not result.files:
         print("No files found.", file=out)
         return
-    print(f"{result.total:,} {'file' if result.total == 1 else 'files'}, newest first:", file=out)
+    last = f"; last the {result.by_text:,} found by the text in them" if result.by_text else ""
+    print(
+        f"{result.total:,} {'file' if result.total == 1 else 'files'}, newest first{last}:",
+        file=out,
+    )
     for file in result.files:
         print(file=out)
         print(clean(file.name), file=out)
+        if (piece := result.pieces.get(file.public_id)) is not None:
+            shown = clean("".join(p.text for p in piece), None)
+            print(f"  {'in it':<9} {shown or 'found in the text'}", file=out)
         for label, value in _facts(file):
             print(f"  {label:<9} {value}", file=out)
     if result.total > len(result.files):

@@ -259,9 +259,15 @@ class TextJob:
         return True
 
     @staticmethod
-    def _facts(one: _Waiting) -> tuple[str, str, int, int]:
+    def _facts(one: _Waiting) -> tuple[int, str, str, int, int]:
         file = one.file
-        return file.public_id, real_path(file.path) or file.path, file.size, file.modified_ms
+        return (
+            file.id,
+            file.public_id,
+            real_path(file.path) or file.path,
+            file.size,
+            file.modified_ms,
+        )
 
     def _put(self, one: _Waiting, text: FileText) -> None:
         def still() -> bool:
@@ -271,7 +277,7 @@ class TextJob:
         if not self._store.put(text, self._clock.now_ms(), only_if=still):
             return  # turned off, excluded, paused or changed while it was read
         self._known[text.file] = Entry(
-            text.file, text.place, text.size, text.modified, None,
+            text.row, text.file, text.place, text.size, text.modified, None,
             text.cut, text.why, text.tries, text.again_at, text.pages,
         )  # fmt: skip
         if text.pages and not text.tries:

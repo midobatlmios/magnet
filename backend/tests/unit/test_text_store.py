@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 from typing import Any
+from zlib import crc32
 
 import pytest
 from sqlalchemy import delete
@@ -14,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from magnet.core.errors import DatabaseError
 from magnet.database.models import FileRow, FileStatus
+from magnet.text import finding
 from magnet.text import store as module
 from magnet.text.documents import MAX_CHARS
 from magnet.text.store import KEEP_MISSING_MS, FileText, TextStore, sweep
@@ -30,7 +33,14 @@ def store(tmp_path: Path) -> TextStore:
 
 def text(file: str = "a", body: str = WORD, **kw: Any) -> FileText:
     given = {"place": rf"C:\docs\{file}.pdf", "size": 10, "modified": 20, **kw}
-    return FileText(file=file, body=body, **given)
+    return FileText(**{"row": crc32(file.encode()), "file": file, "body": body, **given})
+
+
+def find(store: TextStore, *words: str) -> list[str]:
+    """The files with all the words in their text."""
+    hits = finding.find(store.path, words) or ["[]"]
+    rows = set.intersection(*(set(json.loads(h)) for h in hits))
+    return [e.file for e in store.entries() if e.row in rows]
 
 
 def holds(store: TextStore, word: str = WORD) -> bool:
@@ -40,7 +50,7 @@ def holds(store: TextStore, word: str = WORD) -> bool:
 
 
 def test_there_is_no_file_until_there_is_text(store: TextStore) -> None:
-    assert store.entries() == [] and store.find(["a"]) == [] and store.body("a") is None
+    assert store.entries() == [] and find(store, "a") == [] and store.body("a") is None
     assert store.drop(["a"]) == 0
     store.clear()
     assert not store.path.parent.exists()
@@ -55,19 +65,18 @@ def test_words_are_found(store: TextStore) -> None:
     found = {
         ("recu",): ["both", "fr"], ("REÇU", "equipe"): ["fr"], ("26dv",): ["fr"],
         ("inv",): ["both", "en"], ("voice",): [], ("invoice", "paye"): [], ("4507",): [],
-        ("l'équipe",): ["fr"], (): [], ("-",): [], ('"',): [], ("OR",): [],
-        ("reçu", "*"): ["both", "fr"],
+        ("l'équipe",): ["fr"], ("-",): [], ('"',): [], ("OR",): [], ("an",): [],
+        ("and",): ["both"], ("the team",): ["en"], ("team the",): [], ("in*",): [],
     }  # fmt: skip
     for words, files in found.items():
-        assert store.find(words) == files, words
-    assert store.find(["invoice"], limit=1) == ["both"]
+        assert sorted(find(store, *words)) == files, words
 
 
 def test_a_new_text_replaces_the_old_one(store: TextStore) -> None:
     store.put(text(), NOW)
     assert holds(store)
     store.put(text(body="something else", size=11), NOW + 1)
-    assert store.find([WORD]) == [] and store.body("a") == "something else"
+    assert find(store, WORD) == [] and store.body("a") == "something else"
     assert [e.size for e in store.entries()] == [11]
     assert not holds(store)
 
@@ -88,7 +97,7 @@ def test_one_deleted_text_leaves_no_trace(store: TextStore) -> None:
     assert all(holds(store, f"{n}x") for n in (0, 39))
     assert store.drop(["f0", "f39", "unknown"]) == 2
     for n in (0, 39):
-        assert not holds(store, f"{WORD}{n}x") and store.find([f"{WORD}{n}x"]) == []
+        assert not holds(store, f"{WORD}{n}x") and find(store, f"{WORD}{n}x") == []
     with closing(sqlite3.connect(store.path)) as db:  # the index shortens words: ask it, too
         db.execute("CREATE VIRTUAL TABLE temp.v USING fts5vocab('main', 'words', 'row')")
         terms = {t for (t,) in db.execute("SELECT term FROM temp.v")}
@@ -106,9 +115,9 @@ def test_many_deleted_texts_leave_no_trace(store: TextStore) -> None:
         secure = db.execute("SELECT v FROM words_config WHERE k = 'secure-delete'").fetchone()
     assert terms == {f"{WORD}{n}x" for n in range(1, 60, 2)} | {"filling", "words"}
     assert secure == (1,)  # on again for the next single one
-    assert len(store.find([WORD])) == 30
+    assert len(find(store, WORD)) == 30
     store.drop(["f1"])  # word by word again
-    assert not holds(store, f"{WORD}1x") and len(store.find([WORD])) == 29
+    assert not holds(store, f"{WORD}1x") and len(find(store, WORD)) == 29
 
 
 def test_all_deleted(store: TextStore) -> None:
@@ -133,7 +142,7 @@ def test_the_bytes_are_overwritten_even_if_the_file_cannot_go(
     monkeypatch.undo()
     assert store.path.stat().st_size == 0
     store.put(text("b", "new"), NOW)  # an empty file is a fresh start
-    assert store.find(["new"]) == ["b"]
+    assert find(store, "new") == ["b"]
 
 
 @pytest.mark.parametrize("damage", ["text", "middle", "version"])
@@ -149,11 +158,12 @@ def test_a_damaged_file_is_made_again(store: TextStore, damage: str) -> None:
     else:
         with closing(sqlite3.connect(store.path)) as db:
             db.execute("PRAGMA user_version=99")
-    assert store.find([WORD]) == []
+    with pytest.raises(finding.TextBusy):  # a search repairs nothing, and says so
+        finding.find(store.path, [WORD])
     assert store.entries() == [] and not holds(store)
     assert store.thrown_away == (damage != "version")
     store.put(text(), NOW)
-    assert store.find([WORD]) == ["a"]
+    assert find(store, WORD) == ["a"]
 
 
 def test_an_error_is_no_damage_and_says_no_word(
@@ -164,9 +174,9 @@ def test_an_error_is_no_damage_and_says_no_word(
     with closing(sqlite3.connect(store.path, isolation_level=None)) as other:
         other.execute("BEGIN EXCLUSIVE")
         with pytest.raises(DatabaseError) as found:
-            store.find([WORD])
+            store.body("a")
     assert WORD not in str(found.value) and found.value.__cause__ is None
-    assert store.find([WORD]) == ["a"] and store.thrown_away == 0
+    assert find(store, WORD) == ["a"] and store.thrown_away == 0
 
 
 def test_a_cut_off_write_is_undone(store: TextStore, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -180,7 +190,7 @@ def test_a_cut_off_write_is_undone(store: TextStore, monkeypatch: pytest.MonkeyP
         store.put(text(body="new"), NOW)
     with pytest.raises(ZeroDivisionError):
         store._do(lambda db: db.execute("DELETE FROM texts") and 1 / 0, None)
-    assert store.find([WORD]) == ["a"]
+    assert find(store, WORD) == ["a"]
 
 
 # ------------------------------------------------------------------ the sweep
@@ -199,7 +209,7 @@ def add(s: Session, store: TextStore) -> Callable[..., FileRow]:
         )  # fmt: skip
         s.add(row)
         s.flush()
-        store.put(text(name, f"{WORD}{name}", **kw), NOW)
+        store.put(text(name, f"{WORD}{name}", row=row.id, **kw), NOW)
         return row
 
     return work
@@ -234,7 +244,7 @@ def test_changed_moved_out_or_forgotten(
     assert left(store) == ["stays", "moved_inside"]
     for name in ("size", "time", "moved", "unknown", "linked"):
         assert not holds(store, f"{WORD}{name}") or name == "moved"  # part of "moved_inside"
-    assert store.find([f"{WORD}moved"]) == ["moved_inside"]
+    assert find(store, f"{WORD}moved") == ["moved_inside"]
 
 
 @pytest.mark.parametrize("status", [FileStatus.MISSING, FileStatus.MOVED_PROBABLE])

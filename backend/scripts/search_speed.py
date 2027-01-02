@@ -9,7 +9,8 @@ What the invented data is like, so that the numbers mean something:
 - names, addresses, window titles, decisions and events are about as long and as many as
   in real use, or more (no title has expired);
 - the index is filled by Magnet's own code (``search/index.py``), not by this script;
-- arrival times are in no order, which is more work than in real use.
+- arrival times are in no order, which is more work than in real use;
+- one file in five has text in it, 300 words on average and up to 20,000 (M7.7).
 
 Each search runs once on a new connection ("first"), then ``--runs`` times. The verdict
 uses the median, and the slowest run is shown next to it. Exit code 1 if a median is over
@@ -24,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import random
+import sqlite3
 import statistics
 import sys
 import tempfile
@@ -45,6 +47,7 @@ from magnet.search import index
 from magnet.search.dates import Period
 from magnet.search.history import history
 from magnet.search.query import SearchResult, search
+from magnet.text.store import FILE_NAME, FileText, TextStore
 
 FILES = 100_000
 LIMIT_MS = 200.0
@@ -88,6 +91,19 @@ SEARCHES = {
     "every filter": 'report PDFs this year from github.com in photoshop project:"Project 3"',
 }
 
+IN_TEXT = {
+    "text: word": "invoice",
+    "text: two words": "report atlas",
+    "text: word in every text": "the",
+    "text: two letters": "re",
+    "text: part of every name": "file",
+    "text: one file": "number4000",
+    "text: word nobody used": "zeppelin",
+    "text: with filters": 'the PDFs this year project:"Project 3"',
+    "text: three words": "invoice number4000 budget",
+    "text: of a file that changed": "outdated",
+}
+
 
 # ------------------------------------------------------------------ invented data
 
@@ -113,10 +129,43 @@ def _decision(project: int, outcome: Outcome) -> str:
     )
 
 
+SYLLABLES = [a + b for a in "bcdfglmnprstv" for b in "aeiou"]
+
+
+def _text(rnd: random.Random, number: int) -> str:
+    """Words as in real texts: some are in all of them, each of ``WORDS`` in about one of
+    eight, and most of 60,000 others in only a few."""
+    count = 20_000 if number % 1000 == 0 else rnd.randint(50, 550)
+    words = [*rnd.sample(WORDS, 3), f"number{number}"]
+    for _ in range(count):
+        if rnd.random() < 0.3:
+            words.append(rnd.choice(("the", "de", "and", "la")))
+        else:
+            n = int(60_000 * rnd.random() ** 4)
+            words.append("".join(SYLLABLES[n // 65**k % 65] for k in range(3)))
+    rnd.shuffle(words)
+    return " ".join(words)
+
+
+def _store(path: Path, texts: list[tuple[int, str, str, int, int, str]]) -> None:
+    """The first through Magnet's own code, which makes the tables; the rest in one go."""
+    store = TextStore(path.parent)
+    store.put(FileText(*texts[0]), 1)
+    db = sqlite3.connect(path)
+    with db:
+        db.executemany(
+            "INSERT INTO texts (id, file, place, size, modified, read_at, cut, tries, pages, body) "
+            "VALUES (?, ?, ?, ?, ?, 1, 0, 0, '[]', ?)",
+            texts[1:],
+        )
+    db.close()
+
+
 def build(db: Path, files: int = FILES, seed: int = 4) -> None:
     """A database at the newest version with ``files`` invented files."""
     rnd = random.Random(seed)  # noqa: S311 - invented data, not a secret
     rows: dict[str, list[tuple[Any, ...]]] = {}
+    texts: list[tuple[int, str, str, int, int, str]] = []
 
     def add(table_and_columns: str, *values: Any) -> None:
         rows.setdefault(table_and_columns, []).append(values)
@@ -157,10 +206,15 @@ def build(db: Path, files: int = FILES, seed: int = 4) -> None:
         status = rnd.choices(list(FileStatus), (96, 3, 1))[0]
         add(
             "files(id,public_id,original_name,current_path,path_key,file_type,first_seen_at,"
-            "last_seen_at,status,baseline,fs_created_at)",
+            "last_seen_at,status,baseline,fs_created_at,size,fs_modified_at)",
             *(i, f"f{i}", name, path, path.casefold(), TYPES[ext], ts, ts),
-            *(status.value, int(baseline), ts - DAY),
+            *(status.value, int(baseline), ts - DAY, 1000, ts),
         )
+        if i % 5 == 0:
+            body = _text(rnd, i)
+            # One file changed since: then all texts are compared with their files.
+            size, body = (999, f"{body} outdated") if i == 5 else (1000, body)
+            texts.append((i, f"f{i}", path, size, ts, body))
         add(event, i, "created", None, path, ts, "watcher" if live else "rescan")
         if rnd.random() < 0.2:
             for n in range(rnd.randint(1, 5)):
@@ -211,6 +265,7 @@ def build(db: Path, files: int = FILES, seed: int = 4) -> None:
             *(i, rnd.randint(1, PROJECTS), 0.5, 0.9),
         )
 
+    _store(db.with_name(FILE_NAME), texts)
     migrate.upgrade(db)
     engine = create_db_engine(db)
     try:
@@ -278,6 +333,12 @@ def main() -> int:
         missing, unsure = [FileStatus.MISSING], [AttributionOutcome.UNSURE]
         show("only missing files", lambda s: search(s, "", TODAY, statuses=missing))
         show("only undecided files", lambda s: search(s, "", TODAY, outcomes=unsure))
+
+        # The same words, now also in the text of the files; the last ones are only there.
+        text_db = db.with_name(FILE_NAME)
+        print(f"\nwith the text of {args.files // 5:,} files, {text_db.stat().st_size >> 20} MB")
+        for label, text in IN_TEXT.items():
+            show(label, lambda s, text=text: search(s, text, TODAY, text_db=text_db))  # type: ignore[misc]
 
         print("\nproject history (no target)")
         for days in (7, 365):

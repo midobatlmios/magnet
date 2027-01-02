@@ -11,9 +11,10 @@ What was deleted is really gone:
 - all of it: zeros over the whole file, then the file goes.
 
 There is no write-ahead log: between two calls nothing is left beside the file, and no
-connection is open. Each text belongs to the random public ID of its file. Row numbers of
-``magnet.db`` are used again after a deletion or a restore, and a text must never turn up
-with another file.
+connection is open. Each text belongs to the random public ID of its file. It also has the
+file's row number in ``magnet.db``, which makes searches fast, but those are used again after
+a deletion or a restore, and a text must never turn up with another file: whoever goes by the
+row number compares the public ID too (``text/finding.py``).
 
 ``sweep`` takes out every text that is not allowed or not true any more. It looks only at
 how things are now, so it also finishes what a crash cut off.
@@ -44,7 +45,7 @@ from magnet.text.documents import MAX_CHARS
 log = get_logger(__name__)
 
 FILE_NAME = "text.db"
-VERSION = 2  # another one: thrown away and made again
+VERSION = 3  # another one: thrown away and made again
 KEEP_MISSING_MS = 30 * 86_400_000  # P7
 BUSY_TIMEOUT_S = 5.0
 _BATCH = 500
@@ -74,6 +75,7 @@ _SCHEMA = (
 class FileText:
     """What was read, and what the file was like then."""
 
+    row: int  # of the file in magnet.db
     file: str  # public_id
     place: str  # where it really was, links resolved
     size: int
@@ -88,6 +90,7 @@ class FileText:
 
 @dataclass(frozen=True, slots=True)
 class Entry:
+    row: int
     file: str
     place: str
     size: int
@@ -126,15 +129,15 @@ class TextStore:
         cut = text.cut or len(text.body) > MAX_CHARS or (full and bool(text.pages))
         pages = () if full else text.pages
         row = (
-            text.file, text.place, text.size, text.modified, now_ms, cut, text.why, text.tries,
-            None if full else text.again_at, json.dumps(pages), body[:MAX_CHARS],
+            text.row, text.file, text.place, text.size, text.modified, now_ms, cut, text.why,
+            text.tries, None if full else text.again_at, json.dumps(pages), body[:MAX_CHARS],
         )  # fmt: skip
 
         def work(db: sqlite3.Connection) -> None:
-            db.execute("DELETE FROM texts WHERE file = ?", (text.file,))
+            db.execute("DELETE FROM texts WHERE file = ? OR id = ?", (text.file, text.row))
             db.execute(
-                "INSERT INTO texts (file, place, size, modified, read_at, cut, why, tries, "
-                "again_at, pages, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO texts (id, file, place, size, modified, read_at, cut, why, tries, "
+                "again_at, pages, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 row,
             )
 
@@ -178,14 +181,16 @@ class TextStore:
 
     def entries(self) -> list[Entry]:
         statement = (
-            "SELECT file, place, size, modified, missing_since, cut, why, tries, again_at, pages "
-            "FROM texts ORDER BY id"
+            "SELECT id, file, place, size, modified, missing_since, cut, why, tries, "
+            "again_at, pages FROM texts ORDER BY id"
         )
         none: list[Any] = []
         rows = self._do(lambda db: db.execute(statement).fetchall(), none)
         return [
-            Entry(file, place, size, modified, since, bool(cut), why, tries, again, tuple(pages))
-            for file, place, size, modified, since, cut, why, tries, again, listed in rows
+            Entry(
+                row, file, place, size, modified, since, bool(cut), why, tries, again, tuple(pages)
+            )
+            for row, file, place, size, modified, since, cut, why, tries, again, listed in rows
             for pages in (json.loads(listed),)
         ]
 
@@ -193,21 +198,6 @@ class TextStore:
         statement = "SELECT body FROM texts WHERE file = ?"
         row = self._do(lambda db: db.execute(statement, (file,)).fetchone(), None)
         return None if row is None else str(row[0])
-
-    def find(self, words: Iterable[str], limit: int = 1000) -> list[str]:
-        """The files with all these words, or words that begin so; the last read first."""
-        # In quotes nothing is an operator of the query language.
-        terms = ['"' + w.replace('"', '""') + '"*' for w in words if any(map(str.isalnum, w))]
-        if not terms:
-            return []
-        statement = (
-            "SELECT t.file FROM words JOIN texts AS t ON t.id = words.rowid "
-            "WHERE words MATCH ? ORDER BY t.read_at DESC, t.id DESC LIMIT ?"
-        )
-        none: list[tuple[str]] = []
-        query = (" ".join(terms), limit)
-        found = self._do(lambda db: db.execute(statement, query).fetchall(), none)
-        return [row[0] for row in found]
 
     # ------------------------------------------------------------ internals
 
@@ -338,6 +328,7 @@ def sweep(
         some = entries[start : start + _BATCH]
         rows = session.execute(
             select(
+                FileRow.id,
                 FileRow.public_id,
                 FileRow.current_path,
                 FileRow.status,
@@ -348,7 +339,11 @@ def sweep(
         known = {row.public_id: row for row in rows}
         for e in some:
             row = known.get(e.file)
-            if row is None or not (allowed(row.current_path) and allowed(e.place)):
+            if (
+                row is None
+                or row.id != e.row
+                or not (allowed(row.current_path) and allowed(e.place))
+            ):
                 gone.append(e.file)
             elif row.status is FileStatus.PRESENT:
                 if (row.size, row.fs_modified_at) != (e.size, e.modified):

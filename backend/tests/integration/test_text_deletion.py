@@ -57,7 +57,9 @@ def engine(
         found = row()
         assert found is not None and found.size is not None and found.fs_modified_at is not None
         engine.write(lambda s: turn_on(s, str(home["downloads"])))
-        text = FileText(found.public_id, str(file), found.size, found.fs_modified_at, WORD)
+        text = FileText(
+            found.id, found.public_id, str(file), found.size, found.fs_modified_at, WORD
+        )
         assert engine.parts.text is not None
         engine.parts.text.put(text, 1)
         engine._sweep_text()
@@ -112,7 +114,7 @@ def test_what_a_crash_left_goes_at_the_next_start(
 ) -> None:
     """The folder was off already, the text still there."""
     store = TextStore(settings.data_dir)
-    store.put(FileText("x", str(home["downloads"] / "scan.pdf"), 1, 1, WORD), 1)
+    store.put(FileText(1, "x", str(home["downloads"] / "scan.pdf"), 1, 1, WORD), 1)
     engine = make_engine(settings, home, windows).start()
     try:
         assert wait_for(lambda: holds(settings.data_dir) == [])

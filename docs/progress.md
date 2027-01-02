@@ -4,9 +4,21 @@ One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
 **Current position:** M0, M1, M2, M4, M5 and M6 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1–M6.3 and M6.5–M6.9 done
-**Next up:** M7.7 (M7.1 to M7.6 done; M8 is planned, not yet OK). Beside it: normal use with the rule of D64 and inbox answers, then measure again for **GATE M3**. M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
+**Next up:** M7.8 (M7.1 to M7.7 done; M8 is planned, not yet OK). Beside it: normal use with the rule of D64 and inbox answers, then measure again for **GATE M3**. M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
 
 ---
+
+### 2027-01-02 — M7.7 Search uses the text
+- Built (D72): `magnet search` and the search page also look into the text of files. Files that fit by their names come first; then those found by their text, with a short piece around the words, marked on the page. Filters count for both. **Every folder is still off**, so nothing changes on the PC yet.
+- **With the feature off the results are the same:** tested with six kinds of search, and the search makes no `text.db`.
+- A text that no longer belongs to its file (other size, time or file) is never shown; the page is filled with others. If `text.db` is damaged or busy, the other results come with one line that says so. The search never repairs or changes it.
+- **Found by measuring:** the first version took up to 365 ms with only 4,000 texts. `text.db` now has the row number of the file as its key (version 3), and finding a word that is in all 20,000 texts takes 4 ms instead of 400.
+- **Speed, on mains power:** with 100,000 files, 20,000 of them with text, all 33 searches are under 200 ms (median). Highest with text: 163 ms (a word in every file name); one word 84 ms. Highest of all: 193 ms, two projects at once, without text. Slowest single run 200 ms. **On battery the same PC is 2 to 4 times slower,** and then most searches take over 200 ms, also with the code from before M7.7.
+- Files changed: backend/magnet/text/finding.py (new), backend/magnet/text/store.py, backend/magnet/engine/texts.py, backend/magnet/search/{query,cli}.py, backend/magnet/api/{routes/search.py,templates/search.html,static/magnet.css}, backend/scripts/search_speed.py, backend/tests/unit/test_text_finding.py (new), backend/tests/unit/test_text_store.py, backend/tests/integration/test_text_deletion.py, backend/tests/guard.py, docs/*
+- Tests: 1,887 (25 new). In the full run one integration test and several of the Windows tests failed, and the Windows part was stopped after 15 minutes: too much at once for the PC on battery. Run again in smaller parts, all of them passed. The daily speed test (20,000 files, 4,000 with text, 200 ms) passed. ruff, mypy and the import contract clean, coverage 94 % without the repeated parts.
+- Gate status: GATE M7 open.
+- Known limits: the total can be slightly too high while files that just changed wait to be read again. Words in the text are found whole or by their beginning, not by a part in the middle. The page was checked by tests, not looked at in a browser.
+- Next: M7.8, the settings page.
 
 ### 2027-01-02 — M7.6 The background job that reads text
 - Built (D71): `TextJob` reads the files in folders that are on, newest first, and puts their text in `text.db`. Once a minute, with at most 1.5 % of one core including the helper processes. **Every folder is off** and the page to turn one on comes with M7.8, so nothing is read on the PC yet.

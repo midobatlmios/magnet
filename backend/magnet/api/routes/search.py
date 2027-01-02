@@ -19,6 +19,7 @@ from magnet.engine.inbox import projects
 from magnet.search.cli import STATUSES
 from magnet.search.meaning import chips, with_part
 from magnet.search.query import known_apps, search
+from magnet.text.store import FILE_NAME
 
 LIMIT = 50
 MOST = 1000
@@ -76,6 +77,7 @@ def router(web: Web) -> APIRouter:
                 statuses=[STATUSES[status]] if status else (),
                 outcomes=[AttributionOutcome(outcome)] if outcome else (),
                 limit=limit,
+                text_db=services.settings.data_dir / FILE_NAME,
             )
             names = [p.name for p in projects(session)]
             apps = sorted(known_apps(session))

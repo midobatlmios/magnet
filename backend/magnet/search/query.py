@@ -4,7 +4,9 @@
 that fit, how many fit in all, and which projects the project names stand for.
 
 - Filters of one kind mean "or" (PDFs and images), different kinds mean "and".
-- Every word must be somewhere in the names, the window title or the domains.
+- Every word must be somewhere in the names, the window title or the domains, or in the
+  text of the file, where Magnet may read it (M7.7, D72). Files that fit without their text
+  come first. Text that was read before the file changed does not count.
 - The project of a file is what the user said, else what Magnet decided, else the project
   whose folder it is in now.
 - A file that was there before Magnet (D17) has no known arrival: the day it was created
@@ -16,11 +18,13 @@ its app and its domains.
 
 from __future__ import annotations
 
+import json
 import unicodedata
-from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import date, tzinfo
-from pathlib import PureWindowsPath
+from functools import partial
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from sqlalchemy import (
@@ -38,6 +42,7 @@ from sqlalchemy import (
     select,
     table,
     tuple_,
+    union_all,
 )
 from sqlalchemy.orm import Session, aliased
 
@@ -72,6 +77,7 @@ from magnet.search.parser import (
     TypeFilter,
     parse,
 )
+from magnet.text import finding
 
 LIMIT = 50
 _TRIGRAM = 3  # the index finds nothing shorter
@@ -107,7 +113,11 @@ class SearchResult:
     query: ParsedQuery
     projects: Mapping[str, tuple[str, ...]]  # name as typed → projects; () if there is none
     total: int
-    files: tuple[FoundFile, ...]  # newest first, at most the limit
+    files: tuple[FoundFile, ...]  # newest first, at most the limit; last those by their text
+    by_text: int = 0  # how many of ``total`` fit only with the text in them
+    pieces: Mapping[str, tuple[finding.Part, ...]] = field(default_factory=dict)  # of those
+    with_text: bool = False  # there is text that was searched
+    text_busy: bool = False  # there is, but it could not be searched now
 
 
 Condition = ColumnElement[bool]
@@ -431,6 +441,35 @@ def _details(
     return {row.id: _file(row, folders, names) for row in rows}
 
 
+def _among(rows: str) -> Condition:
+    """``rows``: a JSON list of row numbers, of any length."""
+    return FileRow.id.in_(select(func.json_each(rows).table_valued("value").c.value))
+
+
+def _facts(session: Session, ids: Collection[int]) -> dict[int, finding.FileFacts]:
+    rows = session.execute(
+        select(FileRow.id, FileRow.public_id, FileRow.size, FileRow.fs_modified_at).where(
+            _among(json.dumps(list(ids)))
+        )
+    )
+    return {r.id: finding.FileFacts(r.public_id, r.size, r.fs_modified_at) for r in rows}
+
+
+def _by_text(
+    hits: Sequence[str], words: Sequence[str], conditions: Iterable[Condition]
+) -> Select[Any]:
+    """The files that fit only with their text: each word is in it or in the names."""
+    in_names = [(_among(rows), c) for w, rows in zip(words, hits, strict=True) for c in _words([w])]
+    return select(
+        FileRow.id, _ARRIVED.label("arrived_at"), literal_column("1").label("by_text")
+    ).where(
+        or_(*(text for text, _ in in_names)),
+        *(or_(text, named) for text, named in in_names if len(in_names) > 1),
+        not_(and_(*(named for _, named in in_names))),
+        *conditions,
+    )
+
+
 def find(
     session: Session,
     query: ParsedQuery,
@@ -439,6 +478,9 @@ def find(
     outcomes: Collection[AttributionOutcome] = (),
     limit: int = LIMIT,
     tz: tzinfo | None = None,
+    text_db: Path | None = None,
+    _out_of_date: Collection[int] = (),
+    _all_compared: bool = False,
 ) -> SearchResult:
     """The files that fit the query. Without anything to look for: the newest files."""
     gone = merged(session)
@@ -456,7 +498,7 @@ def find(
         same_kind = by_kind.setdefault(type(wanted), [])
         if not (same_kind and isinstance(wanted, ProjectFilter)):
             same_kind.append(_condition(wanted, project_ids, folders, tz))
-    conditions = [or_(*same_kind) for same_kind in by_kind.values()] + _words(query.words)
+    conditions = [or_(*same_kind) for same_kind in by_kind.values()]
     if statuses:
         conditions.append(FileRow.status.in_(statuses))
     if outcomes:
@@ -466,18 +508,77 @@ def find(
         )
         conditions.append(FileRow.id.in_(decided))
     # Found once, then counted and sorted: SQLite keeps what is used twice.
-    fits = select(FileRow.id, _ARRIVED.label("arrived_at")).where(*conditions).cte("fits")
+    hits: list[str] | None = None
+    busy = False
+    if text_db is not None and query.words:
+        try:
+            hits = finding.find(text_db, query.words)
+        except finding.TextBusy:
+            busy = True
+    by_name = select(
+        FileRow.id, _ARRIVED.label("arrived_at"), literal_column("0").label("by_text")
+    ).where(*conditions, *_words(query.words))
+    in_text = hits is not None and any(rows != "[]" for rows in hits)
+    fits = (
+        union_all(
+            by_name,
+            _by_text(
+                hits or (),
+                query.words,
+                [*conditions, not_(_among(json.dumps(list(_out_of_date))))]
+                if _out_of_date
+                else conditions,
+            ),
+        )
+        if in_text
+        else by_name
+    ).cte("fits")
     page = session.execute(
-        select(fits.c.id, select(func.count()).select_from(fits).scalar_subquery())
-        .order_by(fits.c.arrived_at.desc(), fits.c.id.desc())
+        select(
+            fits.c.id,
+            fits.c.by_text,
+            select(func.count()).select_from(fits).scalar_subquery(),
+            select(func.sum(fits.c.by_text)).scalar_subquery() if in_text else literal_column("0"),
+        )
+        .order_by(fits.c.by_text, fits.c.arrived_at.desc(), fits.c.id.desc())
         .limit(max(1, limit))
     ).all()
+    ids = [row[0] for row in page]
+    total, by_text = (page[0][2], page[0][3]) if page else (0, 0)
+    pieces: dict[int, tuple[finding.Part, ...]] = {}
+    only_text = [row[0] for row in page if row[1]]
+    if only_text and text_db is not None:
+        same = partial(find, session, query, statuses=statuses, outcomes=outcomes, limit=limit)
+        try:
+            pieces = finding.pieces(text_db, _facts(session, only_text), query.words)
+            old = set(only_text) - pieces.keys()
+            if old and total > len(page) and not _all_compared:
+                # Files that changed and were not read again yet: fill the page with others.
+                # Should there be more, compare all texts once, which takes longer.
+                if _out_of_date:
+                    texts = finding.facts(text_db)
+                    now = _facts(session, texts.keys())
+                    old = {row for row, facts in texts.items() if now.get(row) != facts}
+                return same(
+                    tz=tz, text_db=text_db, _out_of_date=old, _all_compared=bool(_out_of_date)
+                )
+        except finding.TextBusy:
+            # Without a look at the texts nobody knows whether they are of these files.
+            return replace(same(tz=tz), text_busy=True)
+        just_changed = set(only_text) - pieces.keys()
+        ids = [i for i in ids if i not in just_changed]
+        total, by_text = total - len(just_changed), by_text - len(just_changed)
     names = project_names(session, gone)
+    files = details(session, ids, folders, names)
     return SearchResult(
         query=query,
         projects={n: tuple(sorted(names[i] for i in found)) for n, found in called.items()},
-        total=page[0][1] if page else 0,
-        files=details(session, [row[0] for row in page], folders, names),
+        total=total,
+        files=files,
+        by_text=by_text,
+        pieces={f.public_id: pieces[f.id] for f in files if f.id in pieces},
+        with_text=hits is not None,
+        text_busy=busy,
     )
 
 
@@ -489,7 +590,9 @@ def search(
     statuses: Collection[FileStatus] = (),
     outcomes: Collection[AttributionOutcome] = (),
     limit: int = LIMIT,
+    text_db: Path | None = None,
 ) -> SearchResult:
-    """Read ``text`` and run it, with the days, the apps and the projects of this PC."""
+    """Read ``text`` and run it, with the days, the apps and the projects of this PC.
+    ``text_db``: where the text of files is, if there is any."""
     query = parse(text, today, apps=known_apps(session), projects=known_projects(session))
-    return find(session, query, statuses=statuses, outcomes=outcomes, limit=limit)
+    return find(session, query, statuses=statuses, outcomes=outcomes, limit=limit, text_db=text_db)
