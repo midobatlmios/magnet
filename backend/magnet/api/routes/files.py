@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from sqlalchemy import select
 from starlette.exceptions import HTTPException
 
+from magnet.api.routes import texts
 from magnet.api.routes.inbox import said
 from magnet.api.web import Form, Web
 from magnet.core.errors import MagnetError
@@ -31,7 +32,8 @@ def router(web: Web) -> APIRouter:
                 item = inbox.items(session, [inbox.file_id(session, public_id)])[0]
             except MagnetError as exc:
                 raise HTTPException(404) from exc
-        return web.page(request, "file.html", item=item)
+            text = texts.of_file(services, session, public_id)
+        return web.page(request, "file.html", item=item, text=text)
 
     @r.get("/files/{public_id}/content")
     def show(public_id: str) -> Response:

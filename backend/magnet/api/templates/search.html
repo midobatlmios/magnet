@@ -24,7 +24,7 @@
 {% endif %}
 
 <p class="muted" role="status">{% if not result.total %}No file fits.{% if chips %} Take away one of the parts above to see more.{% endif %}
-{%- elif chips %}{{ result.total|count }} {{ "file" if result.total == 1 else "files" }}, newest first{% if result.by_text %}; last the {{ result.by_text|count }} found by the text in them{% endif %}.
+{%- elif chips %}{{ result.total|count }} {{ "file" if result.total == 1 else "files" }}, newest first{% if result.by_text == result.total %}, found by the text inside{% elif result.by_text %}; {{ result.by_text|count }} found by the text inside, shown last{% endif %}.
 {%- else %}The newest of {{ result.total|count }} files.{% endif %}</p>
 {% if result.text_busy %}<p class="muted">The text inside files could not be searched just now. Try again soon.</p>{% endif %}
 {% if result.files %}

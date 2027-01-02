@@ -76,7 +76,34 @@
 {% if others %}{{ excluded(others) }}{% endif %}
 {% if standard_ones %}<details class="more"><summary>{{ standard_ones|length }} standard exclusions: password managers, private windows, sign-in and bank pages</summary>
 {{ excluded(standard_ones) }}</details>{% endif %}
-<p class="muted small">An exclusion works from now on. What was recorded before stays until you delete it below. A window title can be a pattern (a regular expression).</p>
+<p class="muted small">An exclusion works from now on. Text read in such files is deleted at once; what else was recorded before stays until you delete it below. A window title can be a pattern (a regular expression).</p>
+
+<h2 id="text">Text inside files</h2>
+<p class="muted">Magnet can read the text in the folders you choose, so that the search also finds words inside files: PDF, Word, Excel, PowerPoint, plain text and pictures. It uses the text only for the search, never to decide on a project, and it never leaves this PC.</p>
+<p><strong>A screenshot or a document can show a password or bank details, and Magnet cannot tell.</strong> The text is not encrypted: like everything Magnet records, it is protected by your Windows account. Choose folders where that is fine.</p>
+{% if text.folders %}
+<form method="post" action="/settings/text">{{ token }}
+<table>{% for f in text.folders %}
+  <tr><td class="path">{{ f.path }} {% if not f.on %}<span class="muted small">left out</span>{% elif not f.known %}<span class="warn small">Magnet knows no files here. Is it in a watched folder?</span>{% elif f.count is not none %}<span class="muted small">{{ f.count|count }} {{ "file" if f.count == 1 else "files" }} with text</span>{% endif %}</td>
+    <td class="r">{% if f.on %}<button class="plain" name="off" value="{{ f.path }}" aria-label="Turn off {{ f.path }}">Turn off</button>{% else %}<button class="plain" name="on" value="{{ f.path }}" aria-label="Read text in {{ f.path }} again">Read it again</button>{% endif %}</td></tr>{% endfor %}
+</table></form>
+{% else %}<p>No folder is on: Magnet reads no text.</p>{% endif %}
+<form class="row" method="post" action="/settings/text">{{ token }}
+  <input class="grow" name="folder" aria-label="Folder to read text in" list="text-folders" placeholder="A folder, for example C:\Users\me\Documents\Work" required>
+  <datalist id="text-folders">{% for path in text.offered %}<option value="{{ path }}">{% endfor %}</datalist>
+  <button name="do" value="on">Read text here</button>{% if text.on %} <button name="do" value="out">Leave this folder out</button>{% endif %}
+</form>
+{% if text.busy %}<p class="muted">The text is in use just now, so it cannot be counted. Load the page again soon.</p>
+{% elif text.count or text.size %}<p>{{ text.count|count }} {{ "file has" if text.count == 1 else "files have" }} text, {{ text.size|size }} on the disk.{% if text.waiting %} {{ text.waiting|count }} more {{ "waits" if text.waiting == 1 else "wait" }} to be read.{% endif %}</p>
+{% elif text.waiting %}<p>{{ text.waiting|count }} {{ "file waits" if text.waiting == 1 else "files wait" }} to be read.</p>{% endif %}
+{% if text.on and text.not_working %}<p class="warn">Some files cannot be read on this PC now. See <code>magnet status</code>.</p>{% endif %}
+{% if text.left_out %}<p class="muted small">{{ text.left_out|count }} single {{ "file is" if text.left_out == 1 else "files are" }} never read, because you said so on the page of the file.</p>{% endif %}
+{% if text.on or text.size %}
+<form class="row" method="post" action="/settings/text" data-sure="Delete all text and turn all these folders off?">{{ token }}
+  <button class="danger" name="delete" value="all">Delete all text</button> <span class="muted small">It also turns all folders off, or the text would soon be back.</span>
+</form>
+{% endif %}
+<p class="muted small">Magnet reads slowly, in the background; a large folder can take days. Turning a folder off deletes its text at once. Magnet never changes your files.</p>
 
 <h2 id="titles">Window titles</h2>
 <form class="row" method="post" action="/settings/titles">{{ token }}
@@ -116,11 +143,11 @@
 <form method="post" action="/settings/delete" data-sure="Delete it for ever? This cannot be undone.">{{ token }}
   <p><label><input type="radio" name="what" value="activity" checked> The activity: which apps and windows were in front, and the work sessions. Your files keep their projects and the reasons for them, without window titles.</label></p>
   <p><label><input type="radio" name="what" value="everything"> Everything Magnet recorded: also the list of files, where they came from, the decisions and your answers. Your projects and these settings stay. Your files themselves are never touched.</label></p>
-  <p class="muted small">Magnet's backups are deleted too, and a new one is made of what is left.</p>
+  <p class="muted small">Both also delete all text read inside files, and turn that off in every folder. Magnet's backups are deleted too, and a new one is made of what is left.</p>
   <p class="row"><label><input type="checkbox" name="sure" value="1" required> I know that this cannot be undone</label> <button class="danger">Delete</button></p>
 </form>
 {% if copies %}<p class="muted small">{{ copies }} {{ "copy" if copies == 1 else "copies" }} of the database, made for testing with <code>magnet eval snapshot</code>, {{ "is" if copies == 1 else "are" }} not deleted by this. See <code>magnet eval list</code>.</p>{% endif %}
 {% set kept = backups|default([]) %}
-{% if kept %}<p class="muted small">Once a day Magnet copies its database and keeps the last 7 copies, in <span class="path">{{ kept[-1].path.parent }}</span>. The newest is of {{ kept[-1].day }}. To go back to it, exit Magnet and run <code>magnet db restore</code>.</p>{% endif %}
+{% if kept %}<p class="muted small">Once a day Magnet copies its database and keeps the last 7 copies, in <span class="path">{{ kept[-1].path.parent }}</span>. The newest is of {{ kept[-1].day }}. To go back to it, exit Magnet and run <code>magnet db restore</code>. Reading text is then off in every folder.</p>{% endif %}
 <p class="muted small">The settings are kept in <span class="path">{{ file }}</span>.</p>
 {% endblock %}

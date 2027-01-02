@@ -2,7 +2,8 @@
 
 Nobody is asked about a file: the user turns on folders, and everything else is off.
 
-- The deepest folder that was named decides, so a subfolder can be left out.
+- The deepest folder that was named decides, so a subfolder can be left out. A single file
+  can be left out too, by its public ID, so that a new name does not bring it back.
 - Exclusions and a pause come first. Files that are only in the cloud are left alone.
 - Only kinds of files Magnet can read, and none that look like a list of passwords.
 - A link must not lead out: the file's real place has to be allowed too.
@@ -16,8 +17,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping
+from contextlib import closing
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path, PureWindowsPath
@@ -37,6 +40,7 @@ from magnet.projects.folders import absolute, existing_folder
 log = get_logger(__name__)
 
 FOLDERS_KEY = "text.folders"
+FILES_KEY = "text.files_left_out"
 
 
 class Refusal(StrEnum):
@@ -191,6 +195,57 @@ def turn_all_off(session: Session) -> None:
         session.delete(row)
 
 
+# ------------------------------------------------------------------ single files
+
+
+def files_left_out(session: Session) -> frozenset[str]:
+    """Public IDs of files whose text the user does not want read."""
+    row = session.get(SettingRow, FILES_KEY)
+    return frozenset() if row is None else _ids(row.value_json)
+
+
+def _ids(stored: str) -> frozenset[str]:
+    found = json.loads(stored)
+    return frozenset(x for x in found if isinstance(x, str))
+
+
+def leave_out(session: Session, public_id: str, out: bool) -> None:
+    """``out``: never read this file, also in a folder that is on."""
+    now = files_left_out(session)
+    ids = now | {public_id} if out else now - {public_id}
+    session.merge(SettingRow(key=FILES_KEY, value_json=json.dumps(sorted(ids))))
+
+
+def forget_files(session: Session) -> None:
+    """The files themselves are forgotten, so their IDs mean nothing any more."""
+    row = session.get(SettingRow, FILES_KEY)
+    if row is not None:
+        session.delete(row)
+
+
+def prepare_restored(copy: Path, current: Path) -> None:
+    """A backup about to take the place of the database (D73). In it a folder can be on that
+    was turned off since, so all are off. Files left out until now stay left out."""
+    keep: frozenset[str] = frozenset()
+    read = f"SELECT value_json FROM settings WHERE key = '{FILES_KEY}'"  # noqa: S608 - fixed
+    with closing(sqlite3.connect(copy)) as db, db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'settings'").fetchone():
+            return
+        for path in (copy, current):
+            try:
+                with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as one:
+                    for (stored,) in one.execute(read):
+                        keep |= _ids(stored)
+            except (sqlite3.Error, ValueError, TypeError):
+                continue  # missing or damaged: that is why there is a restore
+        db.execute("DELETE FROM settings WHERE key IN (?, ?)", (FOLDERS_KEY, FILES_KEY))
+        if keep:
+            db.execute(
+                "INSERT INTO settings (key, value_json) VALUES (?, ?)",
+                (FILES_KEY, json.dumps(sorted(keep))),
+            )
+
+
 # ------------------------------------------------------------------ the question
 
 
@@ -203,15 +258,18 @@ class TextAccess:
         pause: PauseControl,
         folders: Iterable[TextFolder] = (),
         real: Callable[[str], str | None] = real_path,
+        left_out: frozenset[str] = frozenset(),
     ) -> None:
         self._privacy = privacy
         self._pause = pause
         self._real = real
         self._rules: Mapping[str, bool] = {}
         self._known: tuple[object, object, dict[str, bool]] = (None, None, {})
-        self.update(folders)
+        self._left_out = left_out
+        self.update(folders, left_out)
 
-    def update(self, folders: Iterable[TextFolder]) -> None:
+    def update(self, folders: Iterable[TextFolder], left_out: frozenset[str] = frozenset()) -> None:
+        self._left_out = left_out
         rules: dict[str, bool] = {}
         for f in folders:
             # By both names, for a folder that is itself a link. "Off" wins.
@@ -227,7 +285,11 @@ class TextAccess:
     @property
     def rules(self) -> object:
         """Not equal to what it was as soon as a folder or an exclusion changes."""
-        return self._rules, self._privacy.exclusions
+        return self._rules, self._left_out, self._privacy.exclusions
+
+    def left_out(self, public_id: str) -> bool:
+        """Did the user say that this one file is not to be read?"""
+        return public_id in self._left_out
 
     def allowed(self, path: str) -> bool:
         """Do the rules let Magnet read this path? For text that it has read already: a

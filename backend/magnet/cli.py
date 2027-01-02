@@ -29,6 +29,7 @@ from magnet.launch import EXIT_ALREADY_RUNNING
 from magnet.privacy.pause import PauseControl
 from magnet.projects import cli as project_cli
 from magnet.search import cli as search_cli
+from magnet.text.permission import prepare_restored
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -346,9 +347,13 @@ def _db_restore(settings: Settings, out: TextIO, day: str | None) -> int:
     folder = backups.backup_dir(settings.data_dir)
     with WriteLock(settings.data_dir):
         backup = backups.find(folder, day)
-        aside = backups.restore(settings.db_path, folder, backup, SystemClock().now_ms())
+        now = SystemClock().now_ms()
+        aside = backups.restore(settings.db_path, folder, backup, now, prepare_restored)
     print(f"The database of {backup.day} is back. What Magnet recorded later is gone,", file=out)
     print("but it finds new files again when it starts. Start Magnet now.", file=out)
+    print(
+        "Reading the text in files is off in all folders: turn it on again in Settings.", file=out
+    )
     if aside is not None:
         print(f"The database until now is kept for {backups.KEEP} days: {aside}", file=out)
     return EXIT_OK

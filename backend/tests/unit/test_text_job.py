@@ -172,12 +172,15 @@ def test_only_in_the_folders_that_are_on(desk: Desk) -> None:
     assert desk.round() == ["c.txt"]
 
 
-@pytest.mark.parametrize("what", ["off", "excluded", "paused", "changed", "gone"])
+@pytest.mark.parametrize("what", ["off", "left out", "excluded", "paused", "changed", "gone"])
 def test_what_happens_while_a_file_is_read(desk: Desk, what: str) -> None:
     path = desk.add("a.txt")
     rule = ExclusionRule(PATH, str(desk.folder))
     desk.reader.meanwhile = {
         "off": lambda: desk.access.update([]),
+        "left out": lambda: desk.access.update(
+            [TextFolder(str(desk.folder), True)], frozenset({"a.txt"})
+        ),
         "excluded": lambda: desk.privacy.update(ExclusionSet.from_rules([rule])),
         "paused": lambda: desk.pause.pause(None),
         "changed": lambda: path.write_text("something longer"),
@@ -185,6 +188,16 @@ def test_what_happens_while_a_file_is_read(desk: Desk, what: str) -> None:
     }[what]
     assert desk.round() == ["a.txt"]
     assert not desk.store.path.exists()  # nothing was kept, not for a moment
+
+
+def test_a_file_that_is_left_out(desk: Desk) -> None:
+    for name in ("a.txt", "b.txt"):
+        desk.add(name)
+    on = [TextFolder(str(desk.folder), True)]
+    desk.access.update(on, frozenset({"a.txt"}))
+    assert desk.round() == ["b.txt"]
+    desk.access.update(on)
+    assert desk.round() == ["a.txt"]  # allowed again: at once
 
 
 def test_it_waits_for_others(desk: Desk) -> None:

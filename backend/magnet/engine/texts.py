@@ -180,7 +180,9 @@ class TextJob:
             else:
                 one = _Waiting(file, entry.pages, entry.tries)
             kind = kind_of(file.path)
-            if kind is None or not self._access.allowed(file.path):
+            if kind is None or self._access.left_out(file.public_id):
+                continue
+            if not self._access.allowed(file.path):
                 continue
             if not (self._no_pictures and (one.pages or kind is TextKind.PICTURE)):
                 self._todo[file.public_id] = one
@@ -205,7 +207,8 @@ class TextJob:
             refusal = self._access.refusal(one.file.path)
             if refusal is Refusal.PAUSED:
                 break
-            if refusal is not None or not _as_recorded(one.file):
+            left_out = self._access.left_out(one.file.public_id)
+            if refusal is not None or left_out or not _as_recorded(one.file):
                 del self._todo[one.file.public_id]  # the next look finds what became of it
                 continue
             try:
@@ -271,7 +274,11 @@ class TextJob:
 
     def _put(self, one: _Waiting, text: FileText) -> None:
         def still() -> bool:
-            return self._access.refusal(one.file.path) is None and _as_recorded(one.file)
+            return (
+                self._access.refusal(one.file.path) is None
+                and not self._access.left_out(one.file.public_id)
+                and _as_recorded(one.file)
+            )
 
         del self._todo[text.file]
         if not self._store.put(text, self._clock.now_ms(), only_if=still):

@@ -311,9 +311,11 @@ def sweep(
     allowed: Callable[[str], bool],
     now_ms: int,
     only: Iterable[int] | None = None,
+    left_out: Callable[[str], bool] = lambda _: False,
 ) -> int:
     """Take out the text of files that are changed, gone, unknown, or not to be read any
-    more. ``allowed`` says whether the rules let Magnet read a path. ``only``: look at these
+    more. ``allowed`` says whether the rules let Magnet read a path, ``left_out`` whether the
+    user does not want this file (public ID) read. ``only``: look at these
     files alone (row numbers, just recorded). Returns how many."""
     entries = every = store.entries()
     if only is not None:
@@ -342,6 +344,7 @@ def sweep(
             if (
                 row is None
                 or row.id != e.row
+                or left_out(e.file)
                 or not (allowed(row.current_path) and allowed(e.place))
             ):
                 gone.append(e.file)

@@ -157,7 +157,11 @@ def _print_files(result: SearchResult, out: TextIO) -> None:
     if not result.files:
         print("No files found.", file=out)
         return
-    last = f"; last the {result.by_text:,} found by the text in them" if result.by_text else ""
+    last = ""
+    if result.by_text:
+        last = f"; {result.by_text:,} found by the text inside, shown last"
+        if result.by_text == result.total:
+            last = ", found by the text inside"
     print(
         f"{result.total:,} {'file' if result.total == 1 else 'files'}, newest first{last}:",
         file=out,

@@ -239,7 +239,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 
 ## M7 — Search by the words inside files (new, after V1)
 
-**Status: OK by the user on 2027-01-01 (D65). M7.1 to M7.7 are done; every folder is off until M7.8, so Magnet reads no text yet.** It changes spec §16 ("no reading file contents") for search only. GATE M3 stays open beside it and does not depend on it.
+**Status: OK by the user on 2027-01-01 (D65). M7.1 to M7.8 are done; every folder is off until the user turns one on in Settings.** It changes spec §16 ("no reading file contents") for search only. GATE M3 stays open beside it and does not depend on it.
 
 Why (test of 2027-01-01): 18 of 22 project answers and 106 of 153 "no project" answers have readable text, which cannot be searched today. As a clue for the project, text was too weak, so it does not decide.
 
@@ -274,7 +274,7 @@ Why (test of 2027-01-01): 18 of 22 project answers and 106 of 153 "no project" a
   Done when: CPU stays under 2 % of one core on average (D18), no user file changes (test of M6.9), and the status shows done, waiting and failed.
 - [x] **M7.7 Search uses it** → `text/finding.py`, D72; highest median with text 163 ms, on mains power — in `magnet search` and the search page; a result says "found in the text" with a short piece around the words. Names come before text. A text whose file has another size or time by now is not shown.
   Done when: old searches give the same results with the feature off, and a search takes under 200 ms with 100,000 files, 20,000 of them with text.
-- [ ] **M7.8 Settings and file page** — turn on and off, counts, delete, see the text (P10, P12). Sweep at once after turning a folder on or off (it also hands the new list to the job); "delete all text" turns all folders off (D68); the page on deleting the history says so. Decide what `magnet db restore` does: the old copy can have a folder on that is off now.
+- [x] **M7.8 Settings and file page** → `api/routes/texts.py`, D73 — turn on and off, counts, delete, see the text (P10, P12). Sweep at once after turning a folder on or off (it also hands the new list to the job); "delete all text" turns all folders off (D68); the page on deleting the history says so. Decide what `magnet db restore` does: the old copy can have a folder on that is off now.
   Done when: usable by keyboard alone; text in the page is escaped (a file with HTML in it does nothing).
 - [ ] **M7.9 P8 and P9 locked in** — import contract, and a test that looks for a secret word in all logs.
   Done when: the accuracy guard gives exactly the same decisions with text on and off.

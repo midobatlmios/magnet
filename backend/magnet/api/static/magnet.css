@@ -34,6 +34,10 @@ p { margin: 0 0 10px; max-width: 72ch; }
 .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); }
 .path { overflow-wrap: anywhere; }
 .piece { overflow-wrap: anywhere; }
+pre.text {
+  max-height: 24em; overflow: auto; margin: 8px 0; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--sunk); border: 1px solid var(--line); border-radius: var(--radius); font: inherit;
+}
 mark { background: var(--tint); color: inherit; font-weight: 600; border-radius: 2px; }
 .num { font-variant-numeric: tabular-nums; }
 .skip { position: absolute; left: -999px; }

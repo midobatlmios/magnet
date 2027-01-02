@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
 from sqlalchemy import Engine as DbEngine
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from magnet.collectors.context_sink import ContextSink
@@ -66,6 +67,7 @@ from magnet.database import migrate
 from magnet.database.backups import backup_dir, before_upgrade, finish_restore
 from magnet.database.engine import create_db_engine, empty_wal
 from magnet.database.lock import WriteLock
+from magnet.database.models import FileRow
 from magnet.database.repositories import engine_state
 from magnet.database.repositories import files as files_repo
 from magnet.database.repositories.exclusions import load_exclusion_set
@@ -80,7 +82,7 @@ from magnet.engine.moved import MoveMatcher
 from magnet.engine.pipeline import FilePipeline
 from magnet.engine.reconcile import project_paths
 from magnet.engine.safety import SAFETY_INTERVAL_S, SafetyJob
-from magnet.engine.texts import READ_INTERVAL_S, TextJob
+from magnet.engine.texts import READ_INTERVAL_S, TextJob, TextStats
 from magnet.files.stability import StabilityGate
 from magnet.origin.screenshot import ForegroundHistory
 from magnet.privacy.pause import PauseControl
@@ -88,7 +90,13 @@ from magnet.privacy.redaction import PrivacyFilter
 from magnet.privacy.retention import RETENTION_INTERVAL_S, RetentionJob
 from magnet.search.index import INDEX_INTERVAL_S, SearchIndexJob
 from magnet.sessions.manager import SESSIONS_INTERVAL_S, SessionJob
-from magnet.text.permission import TextAccess, folders, turn_all_off
+from magnet.text.permission import (
+    TextAccess,
+    files_left_out,
+    folders,
+    forget_files,
+    turn_all_off,
+)
 from magnet.text.store import TextStore, sweep
 
 log = get_logger(__name__)
@@ -104,6 +112,7 @@ FIRST_LOOK_GRACE_MS = 60_000  # the watcher reports a move some seconds late (D6
 # markers in M1.21 tests); it only reads one tiny file, so the cost is negligible.
 HOUSEKEEPING_S = 1.0
 TEXT_INTERVAL_S = 600.0  # looking at 20,000 texts takes 1.4 s of CPU
+TEXT_RETRY_S = 60.0
 TEXT_CHANGES_S = 1.0  # text of a file that was just recorded differently goes at once (P7)
 
 
@@ -200,6 +209,7 @@ class MagnetEngine:
         self._running = False
         self.started_at_ms: int | None = None
         self._clean_stop = False
+        self._text_rules = threading.Lock()
         self._stored_files: deque[int] = deque()  # since the last look at their text
         self._next_sweep = 0.0
         self._changing = threading.RLock()  # one change of the running parts at a time
@@ -226,11 +236,11 @@ class MagnetEngine:
             with Session(p.db) as session:
                 exclusions = load_exclusion_set(session)
                 last_run = engine_state.last_run_ms(session)
-                text_folders = folders(session)
+                text_folders, left_out = folders(session), files_left_out(session)
             p.privacy = PrivacyFilter(exclusions)
             p.pause = PauseControl(s.data_dir, self.clock)
             p.text = TextStore(s.data_dir)
-            p.text_access = TextAccess(p.privacy, p.pause, text_folders)
+            p.text_access = TextAccess(p.privacy, p.pause, text_folders, left_out=left_out)
             p.history = ForegroundHistory()
             p.sink = ContextSink(p.queue, p.privacy, p.pause, self.clock, on_stored=p.history.add)
             p.attribution = LiveAttribution(
@@ -624,9 +634,53 @@ class MagnetEngine:
         p = self.parts
         if p.db is None or p.text is None or p.text_access is None:
             return
-        with Session(p.db) as session:
-            p.text_access.update(folders(session))
-            sweep(session, p.text, p.text_access.allowed, self.clock.now_ms(), only)
+        access = self._read_text_rules()
+        if access is not None:
+            with Session(p.db) as session:
+                now = self.clock.now_ms()
+                sweep(session, p.text, access.allowed, now, only, access.left_out)
+
+    def _read_text_rules(self) -> TextAccess | None:
+        """One at a time: an older answer must not overwrite a newer one."""
+        p = self.parts
+        if p.db is None or p.text_access is None:
+            return None
+        with self._text_rules, Session(p.db) as session:
+            p.text_access.update(folders(session), files_left_out(session))
+        return p.text_access
+
+    def text_changed(self, public_id: str | None = None) -> None:
+        """Use the new folders, or the answer about this one file, and remove at once what
+        may not be kept any more (P6)."""
+        p = self.parts
+        if not self._running or p.db is None:
+            raise MagnetError("Magnet is not running")
+        only = None
+        if public_id is not None:
+            with Session(p.db) as session:
+                wanted = select(FileRow.id).where(FileRow.public_id == public_id)
+                only = list(session.scalars(wanted))
+        try:
+            self._sweep_text(only)
+        except MagnetError as exc:
+            self._next_sweep = time.monotonic() + TEXT_RETRY_S
+            raise MagnetError(
+                "this counts from now on, but the text that was read is still there; "
+                "Magnet tries again in a minute"
+            ) from exc
+
+    def forget_text(self) -> None:
+        """Delete the text of all files and turn all folders off: otherwise it would be back
+        in minutes (D68)."""
+        p = self.parts
+        if not self._running or p.text is None:
+            raise MagnetError("Magnet is not running")
+        self.write(turn_all_off)
+        self._read_text_rules()
+        p.text.clear()
+
+    def text_stats(self) -> TextStats | None:
+        return self.parts.texts.stats if self.parts.texts is not None else None
 
     def forget(self, *, everything: bool) -> None:
         """Delete the recorded activity, or everything (D49), also from the backups (D59)."""
@@ -660,8 +714,9 @@ class MagnetEngine:
             )
         # The folders are turned off too: otherwise the text would be back in minutes.
         self.write(turn_all_off)
-        if self.parts.text_access is not None:
-            self.parts.text_access.update(())
+        if everything:
+            self.write(forget_files)
+        self._read_text_rules()
         if self.parts.text is not None:
             self.parts.text.clear()
         forget(self.write, everything=everything)

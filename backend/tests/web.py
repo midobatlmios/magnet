@@ -14,9 +14,15 @@ from starlette.testclient import TestClient
 from magnet.api.app import create_app
 from magnet.api.security import Keys
 from magnet.api.services import Services
-from magnet.core.clock import Clock
+from magnet.core.clock import Clock, FakeClock
 from magnet.core.config import Settings
+from magnet.database.repositories.exclusions import load_exclusion_set
 from magnet.engine.forget import forget
+from magnet.engine.texts import TextStats
+from magnet.privacy.pause import PauseControl
+from magnet.privacy.redaction import PrivacyFilter
+from magnet.text.permission import TextAccess, files_left_out, folders, turn_all_off
+from magnet.text.store import TextStore, sweep
 
 T = TypeVar("T")
 PORT = 8765
@@ -33,6 +39,8 @@ class FakeControls:
         self.writes = 0
         self.applied: list[Settings] = []
         self.exclusions_read = 0
+        self.texts: TextStore | None = None  # a test that needs it puts it here
+        self.stats = TextStats()
 
     def write(self, work: Callable[[Session], T]) -> T:
         self.writes += 1
@@ -44,6 +52,23 @@ class FakeControls:
 
     def exclusions_changed(self) -> None:
         self.exclusions_read += 1
+
+    def text_changed(self, public_id: str | None = None) -> None:
+        if self.texts is None:
+            return
+        with Session(self.db) as session:
+            privacy = PrivacyFilter(load_exclusion_set(session))
+            pause = PauseControl(self.texts.path.parent, FakeClock(NOW))
+            access = TextAccess(privacy, pause, folders(session), left_out=files_left_out(session))
+            sweep(session, self.texts, access.allowed, NOW, left_out=access.left_out)
+
+    def forget_text(self) -> None:
+        self.write(turn_all_off)
+        if self.texts is not None:
+            self.texts.clear()
+
+    def text_stats(self) -> TextStats:
+        return self.stats
 
     def forget(self, *, everything: bool) -> None:
         forget(self.write, everything=everything)

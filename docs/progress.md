@@ -4,9 +4,22 @@ One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
 **Current position:** M0, M1, M2, M4, M5 and M6 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1–M6.3 and M6.5–M6.9 done
-**Next up:** M7.8 (M7.1 to M7.7 done; M8 is planned, not yet OK). Beside it: normal use with the rule of D64 and inbox answers, then measure again for **GATE M3**. M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
+**Next up:** M7.9 (M7.1 to M7.8 done; M8 is planned, not yet OK). Beside it: normal use with the rule of D64 and inbox answers, then measure again for **GATE M3**. M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
 
 ---
+
+### 2027-01-02 — M7.8 Settings and file page for the text in files
+- Built (D73): a part "Text inside files" in Settings: turn a folder on or off, leave a subfolder out, see how many files have text, how much space it takes and how many wait, delete all text. The page says openly that a screenshot can show a password and that the text is not encrypted. **Every folder is still off** until the user turns one on.
+- The page of a file shows what Magnet read, with a button to delete it and never read that file again, also under a new name. It can be allowed again.
+- **Turning off deletes at once.** If the text cannot be removed at that moment, the page says so and Magnet tries again after a minute.
+- **`magnet db restore` turns reading off in every folder** (was open since M7.3); single files left out stay left out.
+- HTML in a file does nothing on the page (tested, and looked at in a browser). Opening, scrolling and deleting a text, and sending the folder form, were done with the keyboard alone in the browser; the other buttons are ordinary ones.
+- **Found by a test:** the check that no user file changes (M6.9) failed until it also used the two new actions. The line above the results from M7.7 read badly and was changed.
+- Files changed: backend/magnet/api/routes/texts.py (new), backend/magnet/api/{app,services,web}.py, backend/magnet/api/routes/{settings,files}.py, backend/magnet/api/templates/{settings,file,search}.html, backend/magnet/api/static/magnet.css, backend/magnet/text/{permission,store,finding}.py, backend/magnet/engine/{engine,texts}.py, backend/magnet/database/backups.py, backend/magnet/{cli,search/cli}.py, backend/tests/unit/test_text_pages.py (new), seven other test files, docs/*
+- Tests: 1,913 (26 new). In the full run 1,912 passed and the one above failed; after the corrections it and all tests of search, text and pages passed (535); the rest was not run again. ruff, mypy and the import contract clean, coverage 95 %.
+- Gate status: GATE M7 open.
+- Known limits: a file that is moved to another drive gets a new record, so "never read" does not follow it there. Magnet reads only files it knows, so a folder outside the watched ones stays empty; the page says so. Not tried on the real PC: the installed Magnet is older.
+- Next: M7.9, the privacy rules P8 and P9 locked in by tests.
 
 ### 2027-01-02 — M7.7 Search uses the text
 - Built (D72): `magnet search` and the search page also look into the text of files. Files that fit by their names come first; then those found by their text, with a short piece around the words, marked on the page. Filters count for both. **Every folder is still off**, so nothing changes on the PC yet.

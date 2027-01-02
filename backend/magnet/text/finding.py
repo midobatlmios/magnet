@@ -130,6 +130,51 @@ def facts(path: Path) -> dict[int, FileFacts]:
         raise _busy(exc) from None
 
 
+class Overview(NamedTuple):
+    places: list[str]  # of the files that have text in them
+    size: int  # of the whole file, in bytes
+
+
+def overview(path: Path) -> Overview:
+    """How much there is. Raises ``TextBusy``."""
+    if not path.exists():
+        return Overview([], 0)
+    try:
+        with closing(_open(path)) as db:
+            # The length is beside the text, so no text is read for it.
+            rows = db.execute(
+                "SELECT place FROM texts WHERE why IS NULL AND octet_length(body) > 0"
+            )
+            return Overview([place for (place,) in rows], path.stat().st_size)
+    except (sqlite3.Error, OSError) as exc:
+        raise _busy(exc) from None
+
+
+class Stored(NamedTuple):
+    body: str  # empty: no text in the file
+    cut: bool  # there is more in the file
+    why: str | None  # why it could not be read
+    unfinished: bool  # pages of a scan are still to be read
+
+
+def stored(path: Path, row: int, facts: FileFacts) -> Stored | None:
+    """What was read in this file as it is now. Raises ``TextBusy``."""
+    if not path.exists():
+        return None
+    try:
+        with closing(_open(path)) as db:
+            found = db.execute(
+                "SELECT file, size, modified, body, cut, why, pages FROM texts WHERE id = ?",
+                (row,),
+            ).fetchone()
+    except (sqlite3.Error, OSError) as exc:
+        raise _busy(exc) from None
+    if found is None or FileFacts(*found[:3]) != facts:
+        return None
+    body, cut, why, pages = found[3:]
+    return Stored(body, bool(cut), why, pages != "[]")
+
+
 def _busy(exc: Exception) -> TextBusy:
     log.warning(
         "the text of files cannot be searched now",

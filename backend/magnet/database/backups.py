@@ -237,9 +237,16 @@ def _aside(folder: Path, now_ms: int) -> Path:
     return path
 
 
-def restore(db_path: Path, folder: Path, backup: Backup, now_ms: int) -> Path | None:
+def restore(
+    db_path: Path,
+    folder: Path,
+    backup: Backup,
+    now_ms: int,
+    prepare: Callable[[Path, Path], None] = lambda copy, current: None,
+) -> Path | None:
     """Put this copy in the place of the database. The caller holds ``magnet.lock``. Returns
-    where the database is that was there until now."""
+    where the database is that was there until now. ``prepare`` may change the copy before it
+    counts; it gets the paths of the copy and of the database until now."""
     problem = check(backup.path, full=True)
     if problem is not None:
         raise DatabaseError(
@@ -252,6 +259,7 @@ def restore(db_path: Path, folder: Path, backup: Backup, now_ms: int) -> Path | 
     undo: list[Callable[[], object]] = []
     try:
         shutil.copyfile(backup.path, unfinished)
+        prepare(unfinished, db_path)
         with unfinished.open("rb+") as copy:
             os.fsync(copy.fileno())  # really on the disk before the old one goes
         unfinished.replace(ready)
@@ -264,11 +272,12 @@ def restore(db_path: Path, folder: Path, backup: Backup, now_ms: int) -> Path | 
                 when_free(partial(old.rename, new))
                 undo.append(partial(new.rename, old))
         ready.rename(db_path)
-    except OSError as exc:
+    except (OSError, sqlite3.Error) as exc:
         for step in reversed(undo):
             step()
         _remove([unfinished, ready])
+        why = exc.strerror if isinstance(exc, OSError) else type(exc).__name__
         raise DatabaseError(
-            f"nothing was changed: the database is in use by another program ({exc.strerror})"
+            f"nothing was changed: the database is in use by another program ({why})"
         ) from exc
     return aside if aside.exists() else None

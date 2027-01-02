@@ -19,6 +19,7 @@ from magnet.core import settings_file
 from magnet.core.clock import Clock
 from magnet.core.config import Settings
 from magnet.database.engine import read_only_url
+from magnet.engine.texts import TextStats
 from magnet.privacy.pause import PauseControl
 
 T = TypeVar("T")
@@ -34,6 +35,15 @@ class Controls(Protocol):
 
     def exclusions_changed(self) -> None:
         """Read the exclusions again."""
+
+    def text_changed(self, public_id: str | None = None) -> None:
+        """Other folders are on, or this one file may (not) be read: sweep at once."""
+
+    def forget_text(self) -> None:
+        """Delete the text of all files, and turn all folders off."""
+
+    def text_stats(self) -> TextStats | None:
+        """How far reading the text is."""
 
     def forget(self, *, everything: bool) -> None:
         """Delete the recorded activity, or everything that was recorded."""

@@ -84,6 +84,10 @@ def count(n: float) -> str:
     return f"{n:,.1f}".removesuffix(".0")
 
 
+def size(n: int) -> str:
+    return f"{max(n, 1000) / 1e3:,.0f} KB" if n < 1e6 else f"{n / 1e6:,.1f} MB"
+
+
 def app(process: str) -> str:
     """VS Code, Firefox."""
     return app_label(app_name(process))
@@ -110,6 +114,7 @@ class Web:
             exact=exact,
             percent=percent,
             count=count,
+            size=size,
             shown=shown,
             filename=lambda path: PureWindowsPath(path).name,
             app=app,

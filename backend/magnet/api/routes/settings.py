@@ -11,6 +11,7 @@ from collections.abc import Callable
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, Response
 
+from magnet.api.routes import texts
 from magnet.api.web import Form, Web
 from magnet.attribution import LearnedKind
 from magnet.attribution.families import learned_strength
@@ -61,6 +62,7 @@ def router(web: Web) -> APIRouter:
             apps = rules.seen_apps(session)
             look_in, ignored = roots.roots(session), roots.ignored(session)
             excluded = rules.rules(session)
+            text = texts.overview(services, session)
         shown = [
             (a, names.get(a.project_id, ""), learned_strength(a.agree, a.disagree)) for a in found
         ]
@@ -72,6 +74,7 @@ def router(web: Web) -> APIRouter:
             copies=len(snapshots.snapshots(snapshots.FOLDER)),
             backups=backups.backups(backups.backup_dir(s.data_dir)),
             roots=look_in, ignored=ignored, rules=excluded, autostart=services.shell.autostart(),
+            text=text,
         )  # fmt: skip
 
     def change(request: Request, section: str, work: Callable[[Form], str]) -> Response:

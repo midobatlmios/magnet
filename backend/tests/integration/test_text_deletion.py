@@ -11,12 +11,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from magnet.core.config import Settings
+from magnet.core.errors import DatabaseError, MagnetError
 from magnet.core.files import when_free
 from magnet.database import backups
 from magnet.database.models import FileRow
 from magnet.engine.engine import MagnetEngine
 from magnet.privacy import rules
-from magnet.text.permission import folders, turn_off, turn_on
+from magnet.text.permission import files_left_out, folders, leave_out, turn_off, turn_on
 from magnet.text.store import FileText, TextStore
 from tests.fakes import FakeWindowApi
 from tests.integration.test_engine import db, home, make_engine, settings, wait_for, windows
@@ -139,3 +140,70 @@ def test_damaged_text_does_not_stop_recording(
         assert wait_for(lambda: not (settings.data_dir / "text.db").exists())
     finally:
         engine.stop()
+
+
+# ------------------------------------------------------------------ from the web page (M7.8)
+
+
+def test_turned_off_on_the_page(
+    engine: MagnetEngine, settings: Settings, home: dict[str, Path]
+) -> None:
+    engine.write(lambda s: turn_off(s, str(home["downloads"])))
+    engine.text_changed()
+    assert holds(settings.data_dir) == []
+
+
+def test_one_file_left_out(
+    engine: MagnetEngine, settings: Settings, home: dict[str, Path], db: Callable[[], Session]
+) -> None:
+    assert engine.parts.text is not None and engine.parts.text_access is not None
+    file = engine.parts.text.entries()[0].file
+    engine.write(lambda s: leave_out(s, file, True))
+    engine.text_changed(file)
+    assert holds(settings.data_dir) == [] and engine.parts.text_access.left_out(file)
+    with db() as s:
+        assert [f.on for f in folders(s)] == [True]  # the others are still read
+    engine.forget(everything=False)
+    with db() as s:
+        assert files_left_out(s) == {file}  # the file is still known
+    engine.forget(everything=True)
+    with db() as s:
+        assert files_left_out(s) == frozenset()
+
+
+def test_all_text_deleted_on_the_page(
+    engine: MagnetEngine, settings: Settings, db: Callable[[], Session]
+) -> None:
+    engine.forget_text()
+    assert holds(settings.data_dir) == [] and not (settings.data_dir / "text.db").exists()
+    assert engine.parts.text_access is not None and engine.parts.text_access.folders_on() == ()
+    with db() as s:
+        assert folders(s) == []
+        assert s.scalar(select(FileRow.id)) is not None  # nothing else goes
+
+
+def test_text_that_cannot_be_removed_now_is_said(
+    engine: MagnetEngine,
+    settings: Settings,
+    home: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(self: TextStore) -> None:
+        raise DatabaseError("in use")
+
+    engine.write(lambda s: turn_off(s, str(home["downloads"])))
+    with monkeypatch.context() as broken:
+        broken.setattr(TextStore, "clear", refuse)
+        with pytest.raises(MagnetError, match="tries again in a minute"):
+            engine.text_changed()
+        assert engine.parts.text_access is not None
+        assert engine.parts.text_access.folders_on() == ()  # no more is read all the same
+    engine._next_sweep = 0  # the minute is over
+    assert wait_for(lambda: holds(settings.data_dir) == [])
+
+
+def test_not_without_the_engine(engine: MagnetEngine) -> None:
+    engine.stop()
+    for work in (engine.text_changed, engine.forget_text):
+        with pytest.raises(MagnetError, match="not running"):
+            work()

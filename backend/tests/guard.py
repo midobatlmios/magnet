@@ -57,6 +57,7 @@ OWN = {
     r"|/(release|status)\.json|/nul",
     "launch.py": r"/(startup|crash)\.log",
     "text/finding.py": r"/text\.db",  # opened to read only
+    "text/permission.py": rf"{_DB}(\.copying{_ALSO})?",  # a backup before it is used
     "text/process.py": r"/nul",
     "text/store.py": r"/text\.db(-journal)?",
     "privacy/pause.py": r"/pause\.json(\.\d+\.\d+\.tmp)?",

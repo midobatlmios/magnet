@@ -280,7 +280,8 @@ def test_the_command(s: Session, d: Demo, store: TextStore) -> None:
     s.commit()
     said = command("invoice")
     assert "text in the name, window title, website or file\n" in said
-    assert "2 files, newest first; last the 1 found by the text in them:" in said
+    assert "2 files, newest first; 1 found by the text inside, shown last:" in said
+    assert "1 file, newest first, found by the text inside:" in command("now")
     assert said.index("invoice.pdf") < said.index("scan.pdf")
     assert "in it" in said and "invoice now" in said and "\x1b" not in said
     store.path.write_bytes(b"no database" * 100)
@@ -293,7 +294,8 @@ def test_the_page(web: Browser, s: Session, d: Demo, store: TextStore) -> None:
     file(d, store, "scan.pdf", "<script>alert(1)</script> the invoice & more")
     s.commit()
     page = web.get("/search", q="invoice")
-    assert "2 files, newest first; last the 1 found by the text in them." in page
+    assert "2 files, newest first; 1 found by the text inside, shown last." in page
+    assert "1 file, newest first, found by the text inside." in web.get("/search", q="more")
     assert page.count("Found in the text") == 1 and "<mark>invoice</mark>" in page
     assert "<script>alert" not in page and "&lt;script&gt;alert(1)" in page
     assert "&amp; more" in page

@@ -28,6 +28,7 @@ from magnet.database.write_queue import WriteQueue
 from magnet.engine import status_report
 from magnet.engine.safety import FULL_CHECK_MS, SafetyJob
 from magnet.privacy.retention import DAY_MS
+from magnet.text import permission
 from tests.demo import Demo, fill
 from tests.web import NOW, Browser
 
@@ -422,6 +423,44 @@ def test_going_back_to_a_copy(home: Home, magnet: Callable[..., tuple[int, str]]
     assert magnet("restore", "2020-01-01")[0] == 1
     assert home.kept() == [first, second]  # a copy can be used again
     assert backups.check(home.db_path, full=True) is None
+
+
+def test_a_restored_copy_reads_no_text(
+    home: Home, magnet: Callable[..., tuple[int, str]], tmp_path: Path
+) -> None:
+    """The folder was turned off after the copy was made; that must not be undone (D73)."""
+
+    def write(*steps: Callable[[Session], object]) -> None:
+        with Session(home.engine) as s, s.begin():
+            for step in steps:
+                step(s)
+
+    folder = tmp_path / "docs"
+    folder.mkdir()
+    home.note("kept")
+    write(
+        lambda s: permission.turn_on(s, str(folder)),
+        lambda s: permission.leave_out(s, "before", True),
+    )
+    home.job.run()
+    write(permission.turn_all_off, lambda s: permission.leave_out(s, "since", True))
+    home.queue.stop()
+    home.engine.dispose()
+    code, out = magnet("restore")
+    assert code == 0 and "is off in all folders" in out and note_in(home.db_path) == "kept"
+    engine = create_db_engine(home.db_path)
+    with Session(engine) as s:
+        assert permission.folders(s) == []
+        assert permission.files_left_out(s) == {"before", "since"}
+    engine.dispose()
+    home.db_path.write_bytes(b"damaged" * 1000)  # the usual reason for a restore
+    assert magnet("restore")[0] == 0
+    engine = create_db_engine(home.db_path)
+    with Session(engine) as s:
+        assert permission.folders(s) == []
+        assert permission.files_left_out(s) == {"before"}
+    engine.dispose()
+    assert not list(home.db_path.parent.glob("*.copying*"))
 
 
 def test_an_old_log_file_does_not_get_into_the_restored_database(

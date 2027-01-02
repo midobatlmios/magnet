@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
-from magnet.api.routes import accuracy, files, home, inbox, projects, search, settings
+from magnet.api.routes import accuracy, files, home, inbox, projects, search, settings, texts
 from magnet.api.security import Guard, Keys
 from magnet.api.services import Services
 from magnet.api.web import HERE, Web
@@ -27,7 +27,7 @@ def create_app(services: Services, keys: Keys, port: int) -> Guard:
         return {"waiting": waiting, "paused": services.pause.status().paused}
 
     web.shared.append(menu)
-    for part in (home, inbox, files, search, projects, accuracy, settings):
+    for part in (home, inbox, files, search, projects, accuracy, settings, texts):
         app.include_router(part.router(web))
     app.mount("/static", StaticFiles(directory=HERE / "static"))
 
