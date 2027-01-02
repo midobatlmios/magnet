@@ -206,7 +206,7 @@ def test_periodic_thread_keeps_going_after_errors() -> None:
     time.sleep(0.15)
     t.stop()
     assert calls >= 4
-    assert t.errors >= 2 and t.last_error == "RuntimeError: odd call"
+    assert t.errors >= 2 and t.last_error == "RuntimeError"  # its words may be private
 
 
 def test_periodic_thread_stop_before_first_run() -> None:

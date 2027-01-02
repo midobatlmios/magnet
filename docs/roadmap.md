@@ -239,7 +239,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 
 ## M7 — Search by the words inside files (new, after V1)
 
-**Status: OK by the user on 2027-01-01 (D65). M7.1 to M7.8 are done; every folder is off until the user turns one on in Settings.** It changes spec §16 ("no reading file contents") for search only. GATE M3 stays open beside it and does not depend on it.
+**Status: OK by the user on 2027-01-01 (D65). M7.1 to M7.9 are done; every folder is off until the user turns one on in Settings.** It changes spec §16 ("no reading file contents") for search only. GATE M3 stays open beside it and does not depend on it.
 
 Why (test of 2027-01-01): 18 of 22 project answers and 106 of 153 "no project" answers have readable text, which cannot be searched today. As a clue for the project, text was too weak, so it does not decide.
 
@@ -276,7 +276,7 @@ Why (test of 2027-01-01): 18 of 22 project answers and 106 of 153 "no project" a
   Done when: old searches give the same results with the feature off, and a search takes under 200 ms with 100,000 files, 20,000 of them with text.
 - [x] **M7.8 Settings and file page** → `api/routes/texts.py`, D73 — turn on and off, counts, delete, see the text (P10, P12). Sweep at once after turning a folder on or off (it also hands the new list to the job); "delete all text" turns all folders off (D68); the page on deleting the history says so. Decide what `magnet db restore` does: the old copy can have a folder on that is off now.
   Done when: usable by keyboard alone; text in the page is escaped (a file with HTML in it does nothing).
-- [ ] **M7.9 P8 and P9 locked in** — import contract, and a test that looks for a secret word in all logs.
+- [x] **M7.9 P8 and P9 locked in** → `tests/unit/test_text_search_only.py`, `tests/integration/test_text_in_no_log.py`, D74 — import contract, and a test that looks for a secret word in all logs.
   Done when: the accuracy guard gives exactly the same decisions with text on and off.
 - [ ] **🚪 GATE M7** — all of P1–P12 have a passing test; on the real PC the user finds 8 of 10 files by words inside them (files picked by the user); CPU within the target over 3 days; the user signs off.
 

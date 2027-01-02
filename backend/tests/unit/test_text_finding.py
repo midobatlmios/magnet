@@ -214,6 +214,23 @@ def test_text_that_goes_during_the_search(
     assert result.text_busy and not result.pieces
 
 
+def test_an_error_does_not_keep_the_file_locked(
+    s: Session, d: Demo, store: TextStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("a.pdf", "b.pdf"):
+        file(d, store, name, WORD)
+
+    def fail(*args: object) -> None:
+        raise RuntimeError
+
+    monkeypatch.setattr(finding, "piece", fail)
+    with pytest.raises(RuntimeError) as kept:  # as long as somebody holds on to the error
+        look(s, store, WORD)
+    with closing(sqlite3.connect(store.path, isolation_level=None, timeout=0.05)) as other:
+        other.execute("BEGIN EXCLUSIVE")
+    assert kept.value.__traceback__ is not None
+
+
 # ------------------------------------------------------------------ the short piece
 
 

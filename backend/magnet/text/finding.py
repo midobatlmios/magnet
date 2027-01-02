@@ -112,9 +112,12 @@ def pieces(
                     f"SELECT id, file, size, modified, body FROM texts WHERE id IN ({marks})",  # noqa: S608 - only marks
                     some,
                 )
-                for row, *facts, body in rows:
-                    if FileFacts(*facts) == files[row]:
-                        shown[row] = piece(body, words)
+                # Closed also after an error: an open one keeps the file locked, and then
+                # the engine could not delete it.
+                with closing(rows):
+                    for row, *facts, body in rows:
+                        if FileFacts(*facts) == files[row]:
+                            shown[row] = piece(body, words)
     except (sqlite3.Error, OSError) as exc:
         raise _busy(exc) from None
     return shown

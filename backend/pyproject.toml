@@ -121,3 +121,26 @@ forbidden_modules = [
     "sqlalchemy", "sqlite3", "ctypes", "msvcrt", "winreg", "win32api",
     "os", "io", "shutil", "subprocess", "socket", "time", "datetime", "random", "secrets",
 ]
+
+# P8: text in files is for the search only. What decides, guesses or learns a project cannot
+# reach it, not even through another module. Changing this needs the user's OK (D65).
+[[tool.importlinter.contracts]]
+name = "text is for search only"
+type = "forbidden"
+source_modules = [
+    "magnet.attribution", "magnet.collectors", "magnet.database", "magnet.evaluation",
+    "magnet.files", "magnet.origin", "magnet.privacy", "magnet.projects", "magnet.sessions",
+    "magnet.engine.decisions", "magnet.engine.focus", "magnet.engine.hashes",
+    "magnet.engine.inbox", "magnet.engine.inputs", "magnet.engine.learned",
+    "magnet.engine.moved", "magnet.engine.overview", "magnet.engine.pipeline",
+    "magnet.engine.reattribute", "magnet.engine.reconcile", "magnet.engine.session_log",
+]
+forbidden_modules = ["magnet.text"]
+# These lead to commands, and to how found files are shown; no decision is made there.
+ignore_imports = [
+    "magnet.engine.inbox -> magnet.search.query",
+    "magnet.engine.overview -> magnet.search.history",
+    "magnet.evaluation.label_cli -> magnet.engine.gate",
+    "magnet.evaluation.snapshots -> magnet.launch",
+    "magnet.projects.cli -> magnet.search.history_cli",
+]

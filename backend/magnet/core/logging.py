@@ -103,12 +103,16 @@ def _said(exc: BaseException) -> str:
     return hide_paths(str(exc)) if isinstance(exc, _OWN_WORDS) else ""
 
 
+def describe(exc: BaseException) -> str:
+    """An error for a log line or ``status.json``: what kind, and only words that are safe."""
+    said = _said(exc)
+    return type(exc).__name__ + (f": {said}" if said else "")
+
+
 def _trace(exc: BaseException | None) -> str:
     parts: list[str] = []
     while exc is not None and len(parts) < 10:
-        said = _said(exc)
-        name = type(exc).__name__ + (f": {said}" if said else "")
-        parts.append("".join(traceback.format_tb(exc.__traceback__)) + name)
+        parts.append("".join(traceback.format_tb(exc.__traceback__)) + describe(exc))
         exc = exc.__cause__ or (None if exc.__suppress_context__ else exc.__context__)
     return "\nbecause of:\n".join(parts)
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 
-from magnet.core.logging import get_logger
+from magnet.core.logging import describe, get_logger
 
 log = get_logger(__name__)
 
@@ -61,7 +61,7 @@ class PeriodicThread:
                 self._task()
             except Exception as exc:
                 self.errors += 1
-                self.last_error = f"{type(exc).__name__}: {exc}"
+                self.last_error = describe(exc)  # shown in the status
                 log.exception("periodic task failed", extra={"task": self._thread.name})
             self.runs += 1
             if self._stop.wait(self._interval):

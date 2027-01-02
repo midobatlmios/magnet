@@ -4,9 +4,22 @@ One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
 **Current position:** M0, M1, M2, M4, M5 and M6 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1–M6.3 and M6.5–M6.9 done
-**Next up:** M7.9 (M7.1 to M7.8 done; M8 is planned, not yet OK). Beside it: normal use with the rule of D64 and inbox answers, then measure again for **GATE M3**. M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
+**Next up:** GATE M7 (M7.1 to M7.9 done; P4, "no network", is not tested yet for the two helper processes that read text; M8 is planned, not yet OK). Beside it: normal use with the rule of D64 and inbox answers, then measure again for **GATE M3**. M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
 
 ---
+
+### 2027-01-02 — M7.9 P8 and P9 locked in
+- Built (D74): tests that the text in files never decides a project (P8) and is never in a log, an error, the status or a file name (P9). **Every folder is still off.**
+- **Same decisions with text on and off:** all 47 invented files of the accuracy guard, recorded in a database, and a made-up week with answers, learning and deciding again. The text named every project on purpose; scores and reasons are the same too.
+- A second import contract: the code that decides, guesses or learns cannot reach the text. Five imports are excepted by name (commands, and showing found files).
+- **Found by the new test, a real leak:** when a background task failed, the words of its error went into `status.json`, which `magnet status` shows. Now only the kind of the error is there, as in the log. Nothing leaked on the PC: the text is not installed and every folder is off.
+- **Found too:** after an error in the middle of showing results, a search could keep `text.db` locked for a while, so that the engine could not delete it. Corrected, with a test.
+- The tests were tried: eight deliberate mistakes (an import, text as evidence, words in the log and in the status, and others) were each noticed.
+- Files changed: backend/pyproject.toml, backend/magnet/core/logging.py, backend/magnet/collectors/periodic.py, backend/magnet/text/finding.py, backend/tests/unit/test_text_search_only.py and backend/tests/integration/test_text_in_no_log.py (new), backend/tests/unit/{test_text_finding,test_window_poll}.py, docs/*
+- Tests: 1,922 (9 new). In the full run 1,921 passed and the new secret-word test failed: on a busy PC it waited for something that only happens every ten minutes. The test was corrected and then passed six times, three at once; the rest was not run again, and no code of Magnet changed after the full run. ruff, mypy and both import contracts clean, coverage 95 %.
+- Gate status: GATE M7 open. **P4 (no network) is tested for Magnet itself (`test_web_server.py`), not yet for the two helper processes that read text;** the gate asks for a test of each rule.
+- Known limits: the status says less about a failed background task than before ("RuntimeError" without its words); the log has the place in the code. The five excepted imports are checked by the list of modules, not by the contract.
+- Next: GATE M7, with the user.
 
 ### 2027-01-02 — M7.8 Settings and file page for the text in files
 - Built (D73): a part "Text inside files" in Settings: turn a folder on or off, leave a subfolder out, see how many files have text, how much space it takes and how many wait, delete all text. The page says openly that a screenshot can show a password and that the text is not encrypted. **Every folder is still off** until the user turns one on.
