@@ -35,6 +35,12 @@ class Problem(StrEnum):
     TOO_SLOW = "too_slow"
     TOO_MUCH = "too_much"  # memory
     NOT_NOW = "not_now"  # gone, in use, or the reading process did not work
+    NO_RECOGNISER = "no_recogniser"  # this Windows cannot read French or English pictures
+
+    @property
+    def again(self) -> bool:
+        """Worth another try later. The others stay until the file changes."""
+        return self in (Problem.TOO_SLOW, Problem.TOO_MUCH, Problem.NOT_NOW)
 
 
 class Unreadable(Exception):
@@ -47,7 +53,7 @@ class Unreadable(Exception):
 class DocumentText:
     body: str
     cut: bool = False  # there is more in the file
-    scanned: tuple[int, ...] = ()  # PDF pages without text, from 0: pictures, or empty
+    scanned: tuple[int, ...] = ()  # PDF pages from 0 without text that nobody has read yet
 
 
 class Collector:

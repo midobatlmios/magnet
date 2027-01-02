@@ -239,7 +239,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[—]` dropped 
 
 ## M7 — Search by the words inside files (new, after V1)
 
-**Status: OK by the user on 2027-01-01 (D65). M7.1 to M7.4 are done; Magnet reads no text yet.** It changes spec §16 ("no reading file contents") for search only. GATE M3 stays open beside it and does not depend on it.
+**Status: OK by the user on 2027-01-01 (D65). M7.1 to M7.5 are done; Magnet reads no text yet.** It changes spec §16 ("no reading file contents") for search only. GATE M3 stays open beside it and does not depend on it.
 
 Why (test of 2027-01-01): 18 of 22 project answers and 106 of 153 "no project" answers have readable text, which cannot be searched today. As a clue for the project, text was too weak, so it does not decide.
 
@@ -268,9 +268,9 @@ Why (test of 2027-01-01): 18 of 22 project answers and 106 of 153 "no project" a
   Done when: after each way of deleting, the words are in no file of the data folder, backups included (byte search, as for titles in D39), also when a folder is excluded or turned off; a lost or damaged `text.db` is made again and recording goes on.
 - [x] **M7.4 Text from documents** → `text/reader.py`, D69 — PDF, Office and plain text, with limits on size, pages and time. `pypdf`, in a process that can be stopped (D66). Arabic text is left out, not stored scrambled.
   Done when: fixtures in French and English are right, and damaged, encrypted and "zip bomb" files are refused without stopping Magnet.
-- [ ] **M7.5 Text from pictures** — screenshots, photos and scanned PDFs; French and English. The PowerShell helper of D66; 0.2 to 0.9 s of CPU per picture, so it needs its own budget in M7.6. `DocumentText.scanned` names the PDF pages without text.
+- [x] **M7.5 Text from pictures** → `text/pictures.ps1`, D70 — screenshots, photos and scanned PDFs; French and English. The PowerShell helper of D66; 0.2 to 0.9 s of CPU per picture, so it needs its own budget in M7.6. `DocumentText.scanned` names the PDF pages without text.
   Done when: fixtures pass, a picture over 10,000 pixels is read, and a helper that hangs is stopped and the file is tried again later.
-- [ ] **M7.6 Background job** — newest files first, in small steps as `engine/hashes.py`. Ask `refusal` again after reading, before the text is stored. When a change of a file is recorded, drop its text at once (P7; the sweep alone takes up to 10 minutes). Remember files without text and why (`Problem`, D69), so that they are not read again and again. Close `DocumentReader` when there is nothing to read, and when the engine stops.
+- [ ] **M7.6 Background job** — newest files first, in small steps as `engine/hashes.py`. Ask `refusal` again after reading, before the text is stored. When a change of a file is recorded, drop its text at once (P7; the sweep alone takes up to 10 minutes). Remember files without text and why (`Problem.again`, D70), so that they are not read again and again. Long scans: go on later with the pages in `DocumentText.scanned` (40 pages take 30 s). Close `TextReader` when there is nothing to read, and when the engine stops.
   Done when: CPU stays under 2 % of one core on average (D18), no user file changes (test of M6.9), and the status shows done, waiting and failed.
 - [ ] **M7.7 Search uses it** — in `magnet search` and the search page; a result says "found in the text" with a short piece around the words. Names come before text. A text whose file has another size or time by now is not shown.
   Done when: old searches give the same results with the feature off, and a search takes under 200 ms with 100,000 files, 20,000 of them with text.

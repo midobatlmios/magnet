@@ -214,6 +214,11 @@ def test_pdfs_that_are_refused(data: bytes, problem: Problem) -> None:
 # ------------------------------------------------------------------ what the process answers
 
 
+def test_only_some_problems_are_worth_another_try() -> None:
+    again = {p for p in Problem if p.again}
+    assert again == {Problem.TOO_SLOW, Problem.TOO_MUCH, Problem.NOT_NOW}
+
+
 def test_an_answer_never_quotes_the_file(monkeypatch: pytest.MonkeyPatch) -> None:
     def fail(data: bytes) -> DocumentText:
         raise ValueError(f"cannot read {data!r}")

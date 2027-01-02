@@ -4,9 +4,21 @@ One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
 **Current position:** M0, M1, M2, M4, M5 and M6 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1–M6.3 and M6.5–M6.9 done
-**Next up:** M7.5 (M7.1 to M7.4 done; M8 is planned, not yet OK). Beside it: normal use with the rule of D64 and inbox answers, then measure again for **GATE M3**. M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
+**Next up:** M7.6 (M7.1 to M7.5 done; M8 is planned, not yet OK). Beside it: normal use with the rule of D64 and inbox answers, then measure again for **GATE M3**. M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
 
 ---
+
+### 2027-01-01 — M7.5 Text from pictures and scanned PDFs
+- Built (D70): `TextReader` (was `DocumentReader`) now also reads .png, .jpg, .gif, .bmp, .tif and .webp, and the pages of a PDF that have no text, with the recognition of Windows. **Nothing calls it yet** (M7.6). No new package.
+- **Known text found again:** every word in clean pictures of all six kinds; at most one word of 13 missed on a dark screenshot, a turned phone photo and a made scan. Pictures of 12,000 and 11,000 pixels are read in parts, also with a line exactly where a part ends.
+- **Refused, and the next file is read:** damaged, not a picture, over 100 million pixels. **A helper that hangs is stopped, and the same file is read later.** A Windows without recognition: a PDF keeps its other text.
+- **Changed from M7.4:** the memory limit is set by Magnet from outside. A helper that hangs now also ends when Magnet is killed (tested); before, only one that waits for the next file did.
+- Files changed: backend/magnet/text/{process.py,pictures.ps1} (new), backend/magnet/text/{reader,worker,documents}.py, backend/tests/pictures.py (new), backend/tests/windows/{test_picture_reader (new),test_document_reader}.py, backend/tests/unit/test_text_documents.py, backend/tests/guard.py, docs/*
+- Tests: 1,835 (17 new). In the full run, seven parts side by side on a busy PC, **1,831 passed and 4 older ones with time limits failed** (overflow rescan, search speed, 500-file burst, folders that come back). Their four files then passed one after the other with nothing beside them. ruff, mypy and the import contract clean, coverage 95 %.
+- Measured: 0.2 s of CPU per 1080p picture, memory 69 MB after 30 pictures, 254 MB at most. 40 scanned pages took 30 s, which is exactly the limit; on a busy PC only 8 of them were read in that time.
+- Gate status: GATE M7 open.
+- Known limits: pictures in Word, Excel and PowerPoint files are not read. No .heic (iPhone), no Arabic, no handwriting tested. All test pictures are made ones; real ones come with GATE M7.
+- Next: M7.6, the background job. It should read the pages in `scanned` in a later step, or long scans stay incomplete.
 
 ### 2027-01-01 — M7.4 Text from documents, in a process that can be stopped
 - Built (D69): `DocumentReader` gives the text of a PDF, a Word, Excel or PowerPoint file (since 2007) or a plain text file. Magnet reads the bytes; another process works out the text, with 30 s and 768 MB at most. **Nothing calls it yet** (M7.6).

@@ -56,7 +56,7 @@ OWN = {
     "install.py": r"/programs[^/]*/magnet(\.new|\.old)?(/.*)?|/magnet\.lnk"
     r"|/(release|status)\.json|/nul",
     "launch.py": r"/(startup|crash)\.log",
-    "text/reader.py": r"/nul",
+    "text/process.py": r"/nul",
     "text/store.py": r"/text\.db(-journal)?",
     "privacy/pause.py": r"/pause\.json(\.\d+\.\d+\.tmp)?",
 }
