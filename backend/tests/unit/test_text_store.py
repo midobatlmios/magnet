@@ -6,6 +6,7 @@ import sqlite3
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import delete
@@ -27,9 +28,9 @@ def store(tmp_path: Path) -> TextStore:
     return TextStore(tmp_path / "data")
 
 
-def text(file: str = "a", body: str = WORD, **kw: object) -> FileText:
-    place = str(kw.get("place", rf"C:\docs\{file}.pdf"))
-    return FileText(file, place, int(str(kw.get("size", 10))), 20, body)
+def text(file: str = "a", body: str = WORD, **kw: Any) -> FileText:
+    given = {"place": rf"C:\docs\{file}.pdf", "size": 10, "modified": 20, **kw}
+    return FileText(file=file, body=body, **given)
 
 
 def holds(store: TextStore, word: str = WORD) -> bool:
@@ -255,9 +256,42 @@ def test_a_missing_file_keeps_its_text_for_thirty_days(
     assert left(store) == ["b"]
 
 
+def test_only_the_files_just_recorded(
+    s: Session, store: TextStore, add: Callable[..., FileRow]
+) -> None:
+    rows = [add(n) for n in ("a", "b", "c")]
+    for row in rows:
+        row.size = 11
+    s.flush()
+    assert sweep(s, store, everything, NOW, only=[]) == 0
+    assert sweep(s, store, everything, NOW, only=[rows[1].id, 999]) == 1
+    assert left(store) == ["a", "c"] and not holds(store, f"{WORD}b")
+
+
 def test_nothing_allowed_means_no_file(
     s: Session, store: TextStore, add: Callable[..., FileRow]
 ) -> None:
     add("a")
     assert sweep(s, store, lambda _: False, NOW) == 1
     assert not store.path.exists()
+
+
+# ------------------------------------------------------------------ for the job (M7.6)
+
+
+def test_what_was_tried_is_remembered(store: TextStore) -> None:
+    store.put(text("bad", "", why="damaged", tries=1), NOW)
+    store.put(text("scan", "page 1", cut=True, again_at=NOW, pages=(1, 2)), NOW)
+    bad, scan = store.entries()
+    assert (bad.why, bad.tries, bad.again_at, bad.pages) == ("damaged", 1, None, ())
+    assert (scan.why, scan.cut, scan.again_at, scan.pages) == (None, True, NOW, (1, 2))
+    # No room for more pages: then it is not asked for them again.
+    store.put(text("scan", "word " * MAX_CHARS, again_at=NOW, pages=(2,)), NOW)
+    scan = store.entries()[-1]
+    assert (scan.cut, scan.again_at, scan.pages) == (True, None, ())
+
+
+def test_a_text_is_only_kept_if_it_is_still_allowed(store: TextStore) -> None:
+    assert not store.put(text(), NOW, only_if=lambda: False)
+    assert not store.path.exists()
+    assert store.put(text(), NOW, only_if=lambda: True)

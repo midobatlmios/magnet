@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ctypes
 import subprocess
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -99,14 +100,38 @@ def test_a_process_that_hangs_is_stopped(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "code", [READY + "sys.exit(1)", "raise SystemExit(1)", "print('something else')"]
+    ("code", "expected"),
+    [
+        (READY + "sys.exit(1)", Problem.NOT_NOW),  # perhaps because of this file
+        ("raise SystemExit(1)", Problem.NOT_STARTED),
+        ("print('something else')", Problem.NOT_STARTED),
+    ],
 )
-def test_a_process_that_ends_or_does_not_start(tmp_path: Path, code: str) -> None:
+def test_a_process_that_ends_or_does_not_start(
+    tmp_path: Path, code: str, expected: Problem
+) -> None:
     reader = python(code, 5.0)
     big = put(tmp_path, "a.txt", b"x" * 500_000)  # more than fits into the pipe
     for _ in range(2):
-        assert problem(reader, big, TextKind.PLAIN) is Problem.NOT_NOW
+        assert problem(reader, big, TextKind.PLAIN) is expected
         assert reader.documents.pid is None
+
+
+def test_cpu_time_is_counted_and_cancelling_is_quick(tmp_path: Path) -> None:
+    code = (
+        READY + "t = time.process_time()\nwhile time.process_time() - t < 0.5: pass\ntime.sleep(60)"
+    )
+    reader = python(code, 50.0)
+    assert reader.cpu_s() == 0
+    threading.Timer(3.0, reader.cancel).start()
+    start = time.monotonic()
+    path = put(tmp_path, "a.txt", b"x")
+    assert problem(reader, path, TextKind.PLAIN) is Problem.NOT_NOW
+    assert time.monotonic() - start < 20
+    assert reader.cpu_s() > 0.3  # also of a process that ended
+    assert problem(reader, path, TextKind.PLAIN) is Problem.NOT_NOW  # no new one is started
+    assert reader.documents.pid is None
+    reader.close()
 
 
 def test_memory_is_limited(tmp_path: Path) -> None:
@@ -124,7 +149,7 @@ def test_without_the_limits_nothing_is_read(
     reader: TextReader, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("magnet.text.process._Job.around", lambda *_: None)
-    assert problem(reader, put(tmp_path, "a.txt", b"x"), TextKind.PLAIN) is Problem.NOT_NOW
+    assert problem(reader, put(tmp_path, "a.txt", b"x"), TextKind.PLAIN) is Problem.NOT_STARTED
     assert reader.documents.pid is None
 
 

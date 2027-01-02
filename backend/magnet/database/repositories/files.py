@@ -30,7 +30,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
@@ -411,6 +411,53 @@ def without_hash(session: Session, seen_before: int) -> list[Unhashed]:
     )
     return [
         Unhashed(r.id, r.current_path, r.path_key, r.size or 0, r.fs_modified_at or 0) for r in rows
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class PresentFile:
+    """A present file as it was recorded."""
+
+    id: int
+    public_id: str
+    path: str
+    size: int
+    modified_ms: int
+    first_seen_ms: int
+
+
+def present_in(
+    session: Session, folders: Iterable[str], seen_from: int, seen_before: int
+) -> list[PresentFile]:
+    """Files with contents in these folders, at any depth, last seen in this time."""
+    inside = [path_key(f.rstrip("\\/")) + "\\" for f in folders]
+    rows = session.execute(
+        select(
+            FileRow.id,
+            FileRow.public_id,
+            FileRow.current_path,
+            FileRow.size,
+            FileRow.fs_modified_at,
+            FileRow.first_seen_at,
+        ).where(
+            FileRow.status == FileStatus.PRESENT,
+            FileRow.size > 0,
+            FileRow.fs_modified_at.is_not(None),
+            FileRow.last_seen_at >= seen_from,
+            FileRow.last_seen_at <= seen_before,
+            or_(
+                *(
+                    and_(FileRow.path_key >= key, FileRow.path_key < key[:-1] + "]")
+                    for key in inside  # "]" comes right after "\"
+                )
+            ),
+        )
+    )
+    return [
+        PresentFile(
+            r.id, r.public_id, r.current_path, r.size or 0, r.fs_modified_at or 0, r.first_seen_at
+        )
+        for r in rows
     ]
 
 

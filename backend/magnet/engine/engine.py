@@ -33,7 +33,9 @@ from __future__ import annotations
 
 import sys
 import threading
-from collections.abc import Callable
+import time
+from collections import deque
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
@@ -78,6 +80,7 @@ from magnet.engine.moved import MoveMatcher
 from magnet.engine.pipeline import FilePipeline
 from magnet.engine.reconcile import project_paths
 from magnet.engine.safety import SAFETY_INTERVAL_S, SafetyJob
+from magnet.engine.texts import READ_INTERVAL_S, TextJob
 from magnet.files.stability import StabilityGate
 from magnet.origin.screenshot import ForegroundHistory
 from magnet.privacy.pause import PauseControl
@@ -101,6 +104,7 @@ FIRST_LOOK_GRACE_MS = 60_000  # the watcher reports a move some seconds late (D6
 # markers in M1.21 tests); it only reads one tiny file, so the cost is negligible.
 HOUSEKEEPING_S = 1.0
 TEXT_INTERVAL_S = 600.0  # looking at 20,000 texts takes 1.4 s of CPU
+TEXT_CHANGES_S = 1.0  # text of a file that was just recorded differently goes at once (P7)
 
 
 def _folders(s: Settings) -> tuple[object, object]:
@@ -153,6 +157,7 @@ class EngineParts:
     safety: SafetyJob | None = None
     text: TextStore | None = None
     text_access: TextAccess | None = None
+    texts: TextJob | None = None
     # What runs beside the engine (the web page, the tray): name → its health now.
     companions: dict[str, Callable[[], dict[str, Any]]] = field(default_factory=dict)
 
@@ -195,6 +200,8 @@ class MagnetEngine:
         self._running = False
         self.started_at_ms: int | None = None
         self._clean_stop = False
+        self._stored_files: deque[int] = deque()  # since the last look at their text
+        self._next_sweep = 0.0
         self._changing = threading.RLock()  # one change of the running parts at a time
 
     @property
@@ -209,6 +216,7 @@ class MagnetEngine:
         s, p = self.settings, self.parts
         self._lock.acquire()  # raises LockHeldError if another engine runs
         self.started_at_ms = self.clock.now_ms()
+        self._next_sweep = 0.0
         try:
             finish_restore(s.db_path, backup_dir(s.data_dir), self.started_at_ms)
             before_upgrade(s.db_path, backup_dir(s.data_dir), self.started_at_ms)
@@ -244,7 +252,7 @@ class MagnetEngine:
             )
             p.threads.append(
                 PeriodicThread(
-                    self._sweep_text, TEXT_INTERVAL_S, name="magnet-text", run_immediately=True
+                    self._text_round, TEXT_CHANGES_S, name="magnet-text", run_immediately=True
                 ).start()
             )
             p.retention = RetentionJob(p.queue, self.clock, s.title_retention_days, db=p.db)
@@ -304,6 +312,18 @@ class MagnetEngine:
             p.threads.append(
                 PeriodicThread(self._hash_round, HASH_INTERVAL_S, name="magnet-hashes").start()
             )
+            hashes = p.hashes
+            p.texts = TextJob(
+                p.db,
+                p.text,
+                p.text_access,
+                p.pause,
+                self.clock,
+                others_first=lambda: hashes.behind,
+            )
+            p.threads.append(
+                PeriodicThread(p.texts.run, READ_INTERVAL_S, name="magnet-read-text").start()
+            )
             p.threads.append(
                 PeriodicThread(
                     self._log_footprint,
@@ -360,6 +380,7 @@ class MagnetEngine:
             rescan=self._rescan,
             attribute=p.attribution,
             first_look=lambda: self._first_look,
+            stored=self._file_stored,
         )
         reconciler, db = p.pipeline.reconciler, p.db
         p.tracker = DownloadTracker()
@@ -586,14 +607,26 @@ class MagnetEngine:
         except MagnetError:  # the exclusion counts all the same
             log.error("excluded text is not removed yet; tried again soon")
 
-    def _sweep_text(self) -> None:
+    def _file_stored(self, file_id: int) -> None:
+        if self.parts.text is not None and self.parts.text.path.exists():
+            self._stored_files.append(file_id)
+
+    def _text_round(self) -> None:
+        if time.monotonic() >= self._next_sweep:
+            self._sweep_text()
+            self._next_sweep = time.monotonic() + TEXT_INTERVAL_S
+        just = {self._stored_files.popleft() for _ in range(len(self._stored_files))}
+        if just:
+            self._sweep_text(just)
+
+    def _sweep_text(self, only: Iterable[int] | None = None) -> None:
         """Remove text that Magnet may not keep any more (D68)."""
         p = self.parts
         if p.db is None or p.text is None or p.text_access is None:
             return
         with Session(p.db) as session:
             p.text_access.update(folders(session))
-            sweep(session, p.text, p.text_access.allowed, self.clock.now_ms())
+            sweep(session, p.text, p.text_access.allowed, self.clock.now_ms(), only)
 
     def forget(self, *, everything: bool) -> None:
         """Delete the recorded activity, or everything (D49), also from the backups (D59)."""
@@ -670,8 +703,12 @@ class MagnetEngine:
             steps.append(("hooks", p.hooks.stop))
         if p.hashes is not None:
             steps.append(("hashes", p.hashes.cancel))
+        if p.texts is not None:
+            steps.append(("reading text", p.texts.cancel))
         for t in reversed(p.threads):
             steps.append((f"thread {id(t)}", t.stop))
+        if p.texts is not None:
+            steps.append(("reading processes", p.texts.close))
         steps += self._file_stops()
         if clean:
             steps.append(("engine_stop marker", lambda: self._marker(ContextEvent.ENGINE_STOP)))

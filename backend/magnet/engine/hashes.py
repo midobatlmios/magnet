@@ -76,6 +76,7 @@ class HashJob:
         self._cancelled = threading.Event()
         self._lower_priority: Callable[[], object] | None = lower_priority
         self._later: dict[tuple[str, int, int], int] = {}  # could not be read -> when again
+        self.behind = False  # there was more to do than time for it in the last round
         self.stats = HashStats()
 
     def cancel(self) -> None:
@@ -106,10 +107,12 @@ class HashJob:
         cpu_until, wall_until = time.thread_time() + self._cpu_s, time.monotonic() + WALL_S
         done: list[tuple[repo.Unhashed, str, HashKind]] = []
         total = 0
+        self.behind = False
         for file in todo:
             if self._cancelled.is_set():
                 break
             if time.thread_time() >= cpu_until or time.monotonic() >= wall_until:
+                self.behind = True
                 break
             key = (file.path_key, file.size, file.modified_ms)
             if key in self._later:

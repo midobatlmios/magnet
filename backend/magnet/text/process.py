@@ -24,6 +24,7 @@ log = get_logger(__name__)
 MAX_MEMORY = 768 * 1024 * 1024
 START_TIMEOUT_S = 60.0  # the first start after an update can be slow
 _NO_WINDOW = 0x08000000
+_BELOW_NORMAL = 0x00004000  # everything the user does goes first
 
 
 class TextProcess:
@@ -45,6 +46,8 @@ class TextProcess:
         self._process: subprocess.Popen[bytes] | None = None
         self._job: _Job | None = None
         self._lock = threading.Lock()
+        self._cancelled = False
+        self._cpu_before = 0.0  # of processes that ended
 
     @property
     def pid(self) -> int | None:
@@ -70,11 +73,25 @@ class TextProcess:
             raise Unreadable(Problem(answer["problem"]))
         return answer
 
+    def cancel(self) -> None:
+        """Stop in the middle of a file, and start no more. ``close`` tidies up after it."""
+        self._cancelled = True
+        process = self._process
+        if process is not None:
+            process.kill()
+
     def close(self) -> None:
         with self._lock:
             self._end()
 
+    def cpu_s(self) -> float:
+        """CPU time of all processes so far. Not to be asked while one reads a file."""
+        with self._lock:
+            return self._cpu_before + (self._job.cpu_s() if self._job is not None else 0.0)
+
     def _start(self) -> subprocess.Popen[bytes]:
+        if self._cancelled:
+            raise Unreadable(Problem.NOT_NOW)
         try:
             process = subprocess.Popen(  # noqa: S603 - our own programs, see reader.py
                 self.command,
@@ -82,18 +99,21 @@ class TextProcess:
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
-                creationflags=_NO_WINDOW if sys.platform == "win32" else 0,
+                creationflags=_NO_WINDOW | _BELOW_NORMAL if sys.platform == "win32" else 0,
             )
         except OSError as exc:
-            raise self._does_not_start(Problem.NOT_NOW) from exc
+            raise self._does_not_start(Problem.NOT_STARTED) from exc
         self._process = process
         self._job = _Job.around(process.pid, self._max_memory)
         if self._job is None:  # without the limits nothing is read
-            raise self._does_not_start(Problem.NOT_NOW)
+            raise self._does_not_start(Problem.NOT_STARTED)
+        if self._cancelled:  # between the two looks at it
+            self._end()
+            raise Unreadable(Problem.NOT_NOW)
         line, _ = _in_time(process, START_TIMEOUT_S)
         if line.strip() != b"ready":
             none = line.strip() == b"no recogniser"
-            raise self._does_not_start(Problem.NO_RECOGNISER if none else Problem.NOT_NOW)
+            raise self._does_not_start(Problem.NO_RECOGNISER if none else Problem.NOT_STARTED)
         return process
 
     def _does_not_start(self, problem: Problem) -> Unreadable:
@@ -116,6 +136,7 @@ class TextProcess:
                         log.debug("a pipe to a stopped process was not empty")
             process.wait()
         if job is not None:
+            self._cpu_before += job.cpu_s()
             job.close()
 
 
@@ -169,6 +190,19 @@ if sys.platform == "win32":
             ("peak_job", ctypes.c_size_t),
         )
 
+    class _Accounting(ctypes.Structure):
+        _fields_ = (
+            ("user", ctypes.c_int64),  # in 100 ns
+            ("kernel", ctypes.c_int64),
+            ("user_period", ctypes.c_int64),
+            ("kernel_period", ctypes.c_int64),
+            ("faults", wintypes.DWORD),
+            ("processes", wintypes.DWORD),
+            ("active", wintypes.DWORD),
+            ("terminated", wintypes.DWORD),
+        )
+
+    _ACCOUNTING = 1
     _LIMIT_PROCESS_MEMORY, _LIMIT_KILL_ON_CLOSE, _EXTENDED_LIMITS = 0x100, 0x2000, 9
     _TERMINATE, _SET_QUOTA = 0x0001, 0x0100
     _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -179,6 +213,13 @@ if sys.platform == "win32":
         ctypes.c_int,
         ctypes.c_void_p,
         wintypes.DWORD,
+    ]
+    _k32.QueryInformationJobObject.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.c_void_p,
     ]
     _k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
     _k32.OpenProcess.restype = wintypes.HANDLE
@@ -215,6 +256,14 @@ if sys.platform == "win32":
                 return None
             return cls(handle)
 
+        def cpu_s(self) -> float:
+            """Of everything that ran in it, also what ended."""
+            used = _Accounting()
+            done = _k32.QueryInformationJobObject(
+                self._handle, _ACCOUNTING, ctypes.byref(used), ctypes.sizeof(used), None
+            )
+            return (used.user + used.kernel) / 1e7 if done else 0.0
+
         def close(self) -> None:
             _k32.CloseHandle(self._handle)
 
@@ -224,5 +273,8 @@ else:  # pragma: no cover
         @classmethod
         def around(cls, pid: int, max_memory: int) -> _Job | None:
             return None
+
+        def cpu_s(self) -> float:
+            return 0.0
 
         def close(self) -> None: ...

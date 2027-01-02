@@ -53,6 +53,7 @@ LABELS = {
     "downloads": "download tracker",
     "pipeline": "file pipeline",
     "hashes": "file hashes",
+    "text": "text in files",
     "retention": "title retention",
     "database_file": "database file",
     "backups": "database backups",
@@ -207,6 +208,15 @@ def _component_detail(key: str, c: dict[str, Any]) -> str:
             busy = f" | {n('postponed')} times postponed (PC busy)" if c.get("postponed") else ""
             moved = f" | {n('matched')} probably moved" if c.get("matched") else ""
             return f"{n('hashed')} hashed | {n('waiting')} waiting{moved}{busy}"
+        case "text":
+            if not c.get("folders"):
+                return "off"
+            busy = f" | {n('postponed')} times postponed (PC busy)" if c.get("postponed") else ""
+            broken = " | reading does not work, see the log" if c.get("not_working") else ""
+            return (
+                f"{n('read')} files read | {n('waiting')} waiting | "
+                f"{n('unreadable')} cannot be read{broken}{busy}"
+            )
         case "database_file":
             if c.get("alive") is False:
                 return f"DAMAGED: {c.get('last_error')} | {GO_BACK}"

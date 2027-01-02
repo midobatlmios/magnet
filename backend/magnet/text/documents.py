@@ -35,12 +35,13 @@ class Problem(StrEnum):
     TOO_SLOW = "too_slow"
     TOO_MUCH = "too_much"  # memory
     NOT_NOW = "not_now"  # gone, in use, or the reading process did not work
+    NOT_STARTED = "not_started"  # the reading process; no fault of this file
     NO_RECOGNISER = "no_recogniser"  # this Windows cannot read French or English pictures
 
     @property
     def again(self) -> bool:
         """Worth another try later. The others stay until the file changes."""
-        return self in (Problem.TOO_SLOW, Problem.TOO_MUCH, Problem.NOT_NOW)
+        return self in (Problem.TOO_SLOW, Problem.TOO_MUCH, Problem.NOT_NOW, Problem.NOT_STARTED)
 
 
 class Unreadable(Exception):

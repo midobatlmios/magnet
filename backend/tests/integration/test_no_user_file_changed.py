@@ -30,6 +30,7 @@ from magnet.engine.engine import MagnetEngine
 from magnet.files import identity, metadata
 from magnet.origin import zone_identifier
 from magnet.privacy import pause
+from magnet.text.permission import turn_on
 from tests import user_files
 from tests.fakes import FakeWindowApi
 from tests.guard import guard
@@ -43,6 +44,7 @@ from tests.integration.test_engine import (  # noqa: F401 - fixtures
     wait_for,
     windows,
 )
+from tests.integration.test_text_reading import read_at_once
 from tests.user_files import differences, record
 from tests.web import HOME, PORT, SECRET, Browser, FakeShell
 
@@ -114,6 +116,7 @@ def test_no_user_file_is_changed(
     monkeypatch.setenv("MAGNET_DATA_DIR", str(settings.data_dir))
     monkeypatch.setattr("magnet.evaluation.snapshots.FOLDER", settings.data_dir / "snapshots")
     hash_at_once(monkeypatch)
+    read_at_once(monkeypatch)
     everything = home["desktop"].parent
     work, down = everything / "work", home["downloads"]
     user_files.make(home, work)
@@ -131,6 +134,14 @@ def test_no_user_file_is_changed(
     try:
         # --- the first look at what is there
         assert wait_for(lambda: known("film.mp4", "read only.md", "inside.csv"))
+        assert differences(before, record(everything)) == []
+
+        # --- the text of the files, at their usual place and in every kind
+        engine.write(lambda s: turn_on(s, str(down)))
+        engine._sweep_text()
+        texts = engine.parts.texts
+        assert texts is not None
+        assert wait_for(lambda: texts.stats.read > 0 and not texts.stats.waiting, 90)
         assert differences(before, record(everything)) == []
 
         # --- the user works, then Magnet with what the user did

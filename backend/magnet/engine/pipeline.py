@@ -22,9 +22,10 @@ look at the files that were in it.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass
+from typing import Any, TypeVar
 
 from sqlalchemy.orm import Session
 
@@ -45,6 +46,7 @@ from magnet.privacy.redaction import PrivacyFilter
 from magnet.search import index
 
 log = get_logger(__name__)
+T = TypeVar("T")
 
 _SOURCES = {
     "watcher": FileEventSource.WATCHER,
@@ -91,6 +93,7 @@ class FilePipeline:
         rescan: Callable[[str], object] | None = None,
         attribute: Callable[[Session, int], object] | None = None,
         first_look: Callable[[], Mapping[str, int]] = dict,
+        stored: Callable[[int], object] = lambda _: None,
     ) -> None:
         self._queue = queue
         self._privacy = privacy
@@ -104,12 +107,13 @@ class FilePipeline:
         self._attribute = attribute
         self._rescan = rescan
         self._first_look = first_look
+        self._stored = stored  # told about each file that is recorded, after the commit
         self.reconciler = Reconciler(
             [str(f.path) for f in watch_roots(folders)], privacy, locate=locate
         )
         self.stats = PipelineStats()
 
-    def handle(self, obs: FileObservation) -> Future[object] | None:
+    def handle(self, obs: FileObservation) -> Future[Any] | None:
         """Process one released observation. Never raises."""
         with correlation():
             try:
@@ -119,7 +123,7 @@ class FilePipeline:
                 log.exception("file pipeline failed", extra={"path": Sensitive(obs.path)})
                 return None
 
-    def _handle(self, obs: FileObservation) -> Future[object] | None:
+    def _handle(self, obs: FileObservation) -> Future[Any] | None:
         if obs.kind is FileEventKind.BURST:
             self.stats.bursts += 1  # the rescan that follows records the result
             return None
@@ -133,7 +137,9 @@ class FilePipeline:
                 self.stats.excluded += 1
                 return None
             path, ts = obs.path, obs.ts
-            return self._queue.submit(lambda s: self._gone(s, path, ts, source))
+            future = self._queue.submit(lambda s: self._gone(s, path, ts, source))
+            future.add_done_callback(lambda f: self._tell(f, lambda gone: gone.followed))
+            return future
 
         subject = obs.dest_path if obs.kind is FileEventKind.MOVED and obs.dest_path else obs.path
         if not self._privacy.path_allowed(subject):
@@ -158,7 +164,7 @@ class FilePipeline:
                 self._index(s, file_id)
                 return file_id
 
-            return self._queue.submit(move)
+            return self._then_tell(self._queue.submit(move))
 
         kind = _KINDS.get(obs.kind, FileEventType.CREATED)
         self.stats.recorded += 1
@@ -170,7 +176,16 @@ class FilePipeline:
                 self._decide(s, file_id, self._attribute)
             return file_id
 
-        return self._queue.submit(store)
+        return self._then_tell(self._queue.submit(store))
+
+    def _then_tell(self, future: Future[int]) -> Future[int]:
+        future.add_done_callback(lambda f: self._tell(f, lambda file_id: (file_id,)))
+        return future
+
+    def _tell(self, future: Future[T], files: Callable[[T], Iterable[int]]) -> None:
+        if not future.cancelled() and future.exception() is None:
+            for file_id in files(future.result()):
+                self._stored(file_id)
 
     def _gone(self, s: Session, path: str, ts: int, source: FileEventSource) -> Gone:
         result = self.reconciler.gone(s, path, ts, source)

@@ -1,7 +1,7 @@
 """``text.db``: the text of the user's files (D65, D68; roadmap M7.3, rules P5 to P7).
 
 A file of its own beside ``magnet.db``, so that deleted text is not in a backup for another
-week. It exists only while there is text in it, and can always be made again: if it is
+week. It exists only while there is something in it, and can always be made again: if it is
 damaged, it is thrown away.
 
 What was deleted is really gone:
@@ -21,6 +21,7 @@ how things are now, so it also finishes what a crash cut off.
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import threading
@@ -29,6 +30,7 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -42,7 +44,7 @@ from magnet.text.documents import MAX_CHARS
 log = get_logger(__name__)
 
 FILE_NAME = "text.db"
-VERSION = 1  # another one: thrown away and made again
+VERSION = 2  # another one: thrown away and made again
 KEEP_MISSING_MS = 30 * 86_400_000  # P7
 BUSY_TIMEOUT_S = 5.0
 _BATCH = 500
@@ -57,7 +59,8 @@ _ON_REMOVE = f"CREATE TRIGGER removed AFTER DELETE ON texts BEGIN {_REMOVE} END"
 _SCHEMA = (
     "CREATE TABLE texts (id INTEGER PRIMARY KEY, file TEXT NOT NULL UNIQUE, "
     "place TEXT NOT NULL, size INTEGER NOT NULL, modified INTEGER NOT NULL, "
-    "read_at INTEGER NOT NULL, cut INTEGER NOT NULL, missing_since INTEGER, body TEXT NOT NULL)",
+    "read_at INTEGER NOT NULL, missing_since INTEGER, cut INTEGER NOT NULL, why TEXT, "
+    "tries INTEGER NOT NULL, again_at INTEGER, pages TEXT NOT NULL, body TEXT NOT NULL)",
     "CREATE VIRTUAL TABLE words USING fts5(body, content='texts', content_rowid='id', "
     "tokenize='unicode61 remove_diacritics 2', prefix='2 3')",
     "INSERT INTO words (words, rank) VALUES ('secure-delete', 1)",
@@ -75,7 +78,12 @@ class FileText:
     place: str  # where it really was, links resolved
     size: int
     modified: int
-    body: str
+    body: str  # empty: no text in it, or it could not be read
+    cut: bool = False  # there is more in the file
+    why: str | None = None  # why it could not be read (``Problem``)
+    tries: int = 0  # that failed
+    again_at: int | None = None  # when to read it again; None: when it changes
+    pages: tuple[int, ...] = ()  # of a scan, still to be read
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +93,11 @@ class Entry:
     size: int
     modified: int
     missing_since: int | None
+    cut: bool
+    why: str | None
+    tries: int
+    again_at: int | None
+    pages: tuple[int, ...]
 
 
 def _clean(body: str) -> str:
@@ -104,21 +117,32 @@ class TextStore:
 
     # ------------------------------------------------------------ write
 
-    def put(self, text: FileText, now_ms: int) -> None:
-        """Keep this text instead of an earlier one of the same file."""
+    def put(self, text: FileText, now_ms: int, only_if: Callable[[], bool] = lambda: True) -> bool:
+        """Keep this text instead of an earlier one of the same file. ``only_if`` is asked
+        when nobody else can change the store any more: whoever takes a permission away and
+        then sweeps either finds this text or makes the answer no."""
         body = _clean(text.body[: MAX_CHARS + 1])
-        cut = len(text.body) > MAX_CHARS
-        row = (text.file, text.place, text.size, text.modified, now_ms, cut, body[:MAX_CHARS])
+        full = len(text.body) >= MAX_CHARS  # no room for more pages
+        cut = text.cut or len(text.body) > MAX_CHARS or (full and bool(text.pages))
+        pages = () if full else text.pages
+        row = (
+            text.file, text.place, text.size, text.modified, now_ms, cut, text.why, text.tries,
+            None if full else text.again_at, json.dumps(pages), body[:MAX_CHARS],
+        )  # fmt: skip
 
         def work(db: sqlite3.Connection) -> None:
             db.execute("DELETE FROM texts WHERE file = ?", (text.file,))
             db.execute(
-                "INSERT INTO texts (file, place, size, modified, read_at, cut, body) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO texts (file, place, size, modified, read_at, cut, why, tries, "
+                "again_at, pages, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 row,
             )
 
-        self._do(work, None, create=True)
+        with self._lock:
+            if not only_if():
+                return False
+            self._locked(work, None, create=True)
+        return True
 
     def drop(self, files: Iterable[str]) -> int:
         """Forget the text of these files. Returns how many had one."""
@@ -153,8 +177,17 @@ class TextStore:
     # ------------------------------------------------------------ read
 
     def entries(self) -> list[Entry]:
-        statement = "SELECT file, place, size, modified, missing_since FROM texts ORDER BY id"
-        return self._do(lambda db: [Entry(*row) for row in db.execute(statement)], [])
+        statement = (
+            "SELECT file, place, size, modified, missing_since, cut, why, tries, again_at, pages "
+            "FROM texts ORDER BY id"
+        )
+        none: list[Any] = []
+        rows = self._do(lambda db: db.execute(statement).fetchall(), none)
+        return [
+            Entry(file, place, size, modified, since, bool(cut), why, tries, again, tuple(pages))
+            for file, place, size, modified, since, cut, why, tries, again, listed in rows
+            for pages in (json.loads(listed),)
+        ]
 
     def body(self, file: str) -> str | None:
         statement = "SELECT body FROM texts WHERE file = ?"
@@ -183,26 +216,31 @@ class TextStore:
     ) -> T:
         """Run ``work`` as one transaction. ``nothing``: the answer if there is no text."""
         with self._lock:
-            if not create and not self.path.exists():
-                return nothing
+            return self._locked(work, nothing, create=create)
+
+    def _locked[T](
+        self, work: Callable[[sqlite3.Connection], T], nothing: T, *, create: bool = False
+    ) -> T:
+        if not create and not self.path.exists():
+            return nothing
+        try:
             try:
-                try:
-                    with self._open() as db:
-                        return work(db)
-                except sqlite3.DatabaseError as exc:
-                    if getattr(exc, "sqlite_errorcode", 0) & 0xFF not in _DAMAGED:
-                        raise
-                    log.error("text.db is damaged; it is made again")
-                    self.thrown_away += 1
-                    self._clear()
-                    if not create:
-                        return nothing
-                    with self._open() as db:
-                        return work(db)
-            except sqlite3.Error as exc:
-                # Its message could quote what was searched for.
-                name = getattr(exc, "sqlite_errorname", type(exc).__name__)
-                raise DatabaseError(f"text.db could not be used: {name}") from None
+                with self._open() as db:
+                    return work(db)
+            except sqlite3.DatabaseError as exc:
+                if getattr(exc, "sqlite_errorcode", 0) & 0xFF not in _DAMAGED:
+                    raise
+                log.error("text.db is damaged; it is made again")
+                self.thrown_away += 1
+                self._clear()
+                if not create:
+                    return nothing
+                with self._open() as db:
+                    return work(db)
+        except sqlite3.Error as exc:
+            # Its message could quote what was searched for.
+            name = getattr(exc, "sqlite_errorname", type(exc).__name__)
+            raise DatabaseError(f"text.db could not be used: {name}") from None
 
     @contextmanager
     def _open(self) -> Iterator[sqlite3.Connection]:
@@ -277,10 +315,23 @@ def _wipe(path: Path) -> None:
 # ------------------------------------------------------------------ what must go
 
 
-def sweep(session: Session, store: TextStore, allowed: Callable[[str], bool], now_ms: int) -> int:
+def sweep(
+    session: Session,
+    store: TextStore,
+    allowed: Callable[[str], bool],
+    now_ms: int,
+    only: Iterable[int] | None = None,
+) -> int:
     """Take out the text of files that are changed, gone, unknown, or not to be read any
-    more. ``allowed`` says whether the rules let Magnet read a path. Returns how many."""
-    entries = store.entries()
+    more. ``allowed`` says whether the rules let Magnet read a path. ``only``: look at these
+    files alone (row numbers, just recorded). Returns how many."""
+    entries = every = store.entries()
+    if only is not None:
+        ids, just = list(only), set[str]()
+        for start in range(0, len(ids) if entries else 0, _BATCH):
+            some_ids = ids[start : start + _BATCH]
+            just |= set(session.scalars(select(FileRow.public_id).where(FileRow.id.in_(some_ids))))
+        entries = [e for e in entries if e.file in just]
     gone: list[str] = []
     missing: dict[str, int | None] = {}
     for start in range(0, len(entries), _BATCH):
@@ -308,7 +359,7 @@ def sweep(session: Session, store: TextStore, allowed: Callable[[str], bool], no
                 missing[e.file] = now_ms
             elif now_ms - e.missing_since >= KEEP_MISSING_MS:
                 gone.append(e.file)
-    if entries and len(gone) == len(entries):
+    if gone and len(gone) == len(every):
         store.clear()
     else:
         store.drop(gone)

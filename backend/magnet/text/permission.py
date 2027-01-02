@@ -220,6 +220,15 @@ class TextAccess:
         if rules != self._rules:
             self._rules = rules
 
+    def folders_on(self) -> tuple[str, ...]:
+        """In small letters, by both names for a link. A subfolder can still be off."""
+        return tuple(folder for folder, on in self._rules.items() if on)
+
+    @property
+    def rules(self) -> object:
+        """Not equal to what it was as soon as a folder or an exclusion changes."""
+        return self._rules, self._privacy.exclusions
+
     def allowed(self, path: str) -> bool:
         """Do the rules let Magnet read this path? For text that it has read already: a
         pause, or a file that is not there now, is no reason to forget it.

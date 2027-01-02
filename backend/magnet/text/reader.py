@@ -43,7 +43,7 @@ class TextReader:
         self.pictures = pictures or picture_process()
 
     def read(self, path: str, kind: TextKind) -> DocumentText:
-        """Raises ``Unreadable`` with the reason."""
+        """Raises ``Unreadable`` with the reason. Pages without text: see ``read_pages``."""
         data, more = _bytes(path, kind)
         if kind is TextKind.PICTURE:
             if not (data.startswith(_PICTURES) or (data[:4], data[8:12]) == (b"RIFF", b"WEBP")):
@@ -54,22 +54,27 @@ class TextReader:
             found.cut |= answer["cut"]
             return found.done()
         answer = self.documents.ask({"kind": kind, "more": more}, data)
-        text = DocumentText(answer["body"], answer["cut"], tuple(answer["scanned"]))
-        return self._with_scans(text, data) if text.scanned else text
+        return DocumentText(answer["body"], answer["cut"], tuple(answer["scanned"]))
 
-    def _with_scans(self, text: DocumentText, data: bytes) -> DocumentText:
-        """The pages that are pictures come after the others."""
-        try:
-            answer = self.pictures.ask({"kind": "pdf", "pages": text.scanned}, data)
-        except Unreadable:
-            if not text.body:
-                raise
-            return DocumentText(text.body, True, text.scanned)  # better than nothing
+    def read_pages(self, path: str, pages: tuple[int, ...]) -> DocumentText:
+        """PDF pages that are pictures (``DocumentText.scanned``). ``scanned`` is then what
+        there was no time for."""
+        data, _ = _bytes(path, TextKind.PDF)
+        answer = self.pictures.ask({"kind": "pdf", "pages": pages}, data)
         found = Collector()
-        found.add(text.body + "\n" + answer["body"])
-        found.cut |= text.cut or answer["cut"]
+        found.add(answer["body"])
         read = set(answer["read"])
-        return found.done(tuple(n for n in text.scanned if n not in read))
+        left = tuple(n for n in pages if n not in read)
+        found.cut |= answer["cut"] and not left  # a page that was only read in part
+        return found.done(left)
+
+    def cpu_s(self) -> float:
+        return self.documents.cpu_s() + self.pictures.cpu_s()
+
+    def cancel(self) -> None:
+        """Stop in the middle of a file, and read no more."""
+        self.documents.cancel()
+        self.pictures.cancel()
 
     def close(self) -> None:
         self.documents.close()

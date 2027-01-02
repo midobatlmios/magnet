@@ -82,6 +82,8 @@ def snapshot(
     if p.hashes is not None:
         matched = p.moved.matched if p.moved is not None else 0
         components["hashes"] = {"alive": True, **_stats(p.hashes.stats), "matched": matched}
+    if p.texts is not None:
+        components["text"] = {"alive": True, **_stats(p.texts.stats)}
     if p.retention is not None:
         r = p.retention.last_result
         components["retention"] = {

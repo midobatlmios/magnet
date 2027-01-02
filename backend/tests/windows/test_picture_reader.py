@@ -90,14 +90,19 @@ def test_pictures_that_are_refused(reader: TextReader, tmp_path: Path) -> None:
 
 def test_a_scanned_pdf(reader: TextReader, tmp_path: Path) -> None:
     pages = [scan(line) for line in LINES]
-    found = reader.read(put(tmp_path, "a.pdf", saved(pages[0], "PDF", *pages[1:])), TextKind.PDF)
+    path = put(tmp_path, "a.pdf", saved(pages[0], "PDF", *pages[1:]))
+    assert reader.read(path, TextKind.PDF) == DocumentText("", scanned=(0, 1, 2))
+    found = reader.read_pages(path, (0, 1, 2))
     assert len(WORDS - set(found.body.split())) <= 1
     assert found.scanned == () and not found.cut
+    assert set(reader.read_pages(path, (1,)).body.split()) <= set(LINES[1].split())
 
 
 def test_a_pdf_with_text_and_an_empty_page(reader: TextReader, tmp_path: Path) -> None:
-    found = reader.read(put(tmp_path, "a.pdf", make.pdf(ENGLISH, "", "- 3 -")), TextKind.PDF)
-    assert found.body.startswith(ENGLISH) and found.scanned == ()
+    path = put(tmp_path, "a.pdf", make.pdf(ENGLISH, "", "- 3 -"))
+    found = reader.read(path, TextKind.PDF)
+    assert found.body.startswith(ENGLISH) and found.scanned == (1, 2)
+    assert reader.read_pages(path, found.scanned).scanned == ()
 
 
 # ------------------------------------------------------------------ a helper that fails
@@ -125,9 +130,4 @@ def test_a_windows_without_recognition(tmp_path: Path) -> None:
     reader = broken('[Console]::Out.Write("no recogniser`n")')
     refused = problem(reader, put(tmp_path, "a.png", saved(picture())))
     assert refused is Problem.NO_RECOGNISER and not refused.again
-    # A PDF keeps the text it has, and says which page is missing.
-    found = reader.read(put(tmp_path, "a.pdf", make.pdf(ENGLISH, "")), TextKind.PDF)
-    assert found == DocumentText(ENGLISH, cut=True, scanned=(1,))
-    only = put(tmp_path, "b.pdf", make.pdf(""))
-    assert problem(reader, only, TextKind.PDF) is Problem.NO_RECOGNISER
     reader.close()

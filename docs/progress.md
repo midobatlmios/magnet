@@ -4,9 +4,22 @@ One entry per finished task (spec §19 step 5). Newest at the top.
 Never claim a feature works without a test that shows it.
 
 **Current position:** M0, M1, M2, M4, M5 and M6 signed off by the user (M1.20 dropped; M1.20b not decided yet) · M3.1–M3.14 and M3.11b done; GATE M3 open · M5.1–M5.8 done · M6.1–M6.3 and M6.5–M6.9 done
-**Next up:** M7.6 (M7.1 to M7.5 done; M8 is planned, not yet OK). Beside it: normal use with the rule of D64 and inbox answers, then measure again for **GATE M3**. M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
+**Next up:** M7.7 (M7.1 to M7.6 done; M8 is planned, not yet OK). Beside it: normal use with the rule of D64 and inbox answers, then measure again for **GATE M3**. M6.4 (USN journal) is optional and still open. GATE M3 still needs files with a known project: answers in the inbox now count for it
 
 ---
+
+### 2027-01-02 — M7.6 The background job that reads text
+- Built (D71): `TextJob` reads the files in folders that are on, newest first, and puts their text in `text.db`. Once a minute, with at most 1.5 % of one core including the helper processes. **Every folder is off** and the page to turn one on comes with M7.8, so nothing is read on the PC yet.
+- **Nothing slips in:** whether a file may be read is asked before opening it and again when its text is stored. Tested: folder turned off, excluded, paused, file changed or deleted while it is read; each time nothing is kept.
+- **When a file changes, its old text now goes within about a second** of the change being recorded (was up to 10 minutes).
+- Files without text and those that cannot be read are remembered, also after a restart. Too slow or in use: tried again after an hour and a day. Long scans go on 5 pages at a time.
+- `magnet status` has a new line, "text in files": off, or how many files are read, waiting and cannot be read.
+- Files changed: backend/magnet/engine/texts.py (new), backend/magnet/engine/{engine,pipeline,hashes,health,status_report}.py, backend/magnet/text/{store,permission,process,reader,documents}.py, backend/magnet/database/repositories/files.py, backend/tests/unit/test_text_job.py and backend/tests/integration/test_text_reading.py (new), six older test files, docs/*
+- **Found by tests and measuring:** a subfolder turned on again was noticed only after 10 minutes; a look at 20,000 files cost 5 s of CPU the first time and 1.7 s later, now 1 s.
+- Tests: 1,862 (27 new), all passed; the four files with time limits ran by themselves after the others. The test that no user file changes (M6.9) now reads text too. ruff, mypy and the import contract clean, coverage 95 %.
+- Gate status: GATE M7 open.
+- Known limits: **CPU under 2 % is shown with a simulated clock and measured costs, not over days on the real PC;** that is for GATE M7. The helpers' CPU is not in `footprint.jsonl`, which counts only Magnet's own process. The first reading of a big folder is slow: at 0.3 s of CPU per file about 180 files an hour.
+- Next: M7.7, search uses the text.
 
 ### 2027-01-01 — M7.5 Text from pictures and scanned PDFs
 - Built (D70): `TextReader` (was `DocumentReader`) now also reads .png, .jpg, .gif, .bmp, .tif and .webp, and the pages of a PDF that have no text, with the recognition of Windows. **Nothing calls it yet** (M7.6). No new package.
